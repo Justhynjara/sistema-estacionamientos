@@ -4,6 +4,7 @@ import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { app } from '../app.js';
 import { pool } from '../config/database.js';
+import { crearLogger } from '../config/logger.js';
 
 const suffix = `${Date.now()}_end`;
 const dueno = { email: `dueno_${suffix}@demo.cl`, password: 'clave12345' };
@@ -74,6 +75,21 @@ describe('endurecimiento de seguridad', () => {
       precio_minuto: 10, cupo_estimado: 1, fotos: [falsoPng]
     });
     assert.equal(res.status, 400);
+  });
+
+  test('el login rechaza cuerpos grandes (el límite de 12 MB es solo para postular con fotos)', async () => {
+    const res = await request(app).post('/api/auth/login')
+      .send({ email: 'a@b.cl', password: 'x'.repeat(200 * 1024) });
+    assert.equal(res.status, 413);
+  });
+
+  test('los logs no guardan el token de sesión ni la cookie', async () => {
+    const lineas = [];
+    const log = crearLogger({ write: l => lineas.push(l) });
+    log.info({ req: { method: 'GET', url: '/api/x', headers: { authorization: 'Bearer secreto-jwt', cookie: 'token=secreto-cookie' } },
+      res: { statusCode: 200, headers: { 'set-cookie': 'token=secreto-nuevo' } } }, 'peticion');
+    const salida = lineas.join('');
+    for (const s of ['secreto-jwt', 'secreto-cookie', 'secreto-nuevo']) assert.equal(salida.includes(s), false, s);
   });
 
   test('las respuestas incluyen cabeceras de seguridad (CSP, HSTS, Permissions-Policy)', async () => {

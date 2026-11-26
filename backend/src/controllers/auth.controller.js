@@ -6,6 +6,7 @@ import { env } from '../config/env.js';
 import { sendMail } from '../utils/mailer.js';
 import { escapeHtml } from '../utils/html.js';
 import { setSessionCookie, clearSessionCookie } from '../utils/sessionCookie.js';
+import { versionPassword } from '../middleware/auth.middleware.js';
 
 const RESET_TOKEN_TTL_MIN = 30;
 const LOGIN_MAX_INTENTOS = 5;
@@ -21,6 +22,11 @@ const HASH_SENUELO = bcrypt.hashSync('cuenta-inexistente', 10);
 // El mensaje de error se mantiene idéntico en todos los casos (no existe, contraseña incorrecta,
 // cuenta bloqueada) para no filtrar por respuesta si un email está registrado o no — mismo
 // criterio que ya se usa en forgot-password.
+// El token lleva la versión de la contraseña (pc): al cambiarla, los tokens anteriores se rechazan.
+function firmarSesion(u){
+  return jwt.sign({id:u.id,email:u.email,rol:u.rol,pc:versionPassword(u)},env.jwtSecret,{expiresIn:'8h'});
+}
+
 export async function login(req,res){
   const {email,password}=req.body;
   const r=await pool.query('SELECT * FROM usuarios WHERE email=$1 AND activo=true',[email]);
@@ -50,7 +56,7 @@ export async function login(req,res){
   if(u.intentos_fallidos>0 || u.bloqueado_hasta)
     await pool.query('UPDATE usuarios SET intentos_fallidos=0, bloqueado_hasta=NULL WHERE id=$1',[u.id]);
 
-  const token=jwt.sign({id:u.id,email:u.email,rol:u.rol},env.jwtSecret,{expiresIn:'8h'});
+  const token=firmarSesion(u);
   // La web ya no guarda el token en localStorage: se apoya en esta cookie httpOnly, invisible
   // para JavaScript. El token sigue en el cuerpo de la respuesta por compatibilidad con scripts
   // y pruebas automáticas que lo usan como Bearer; la propia web ya no lo lee de ahí.
@@ -128,7 +134,12 @@ export async function resetPassword(req,res){
   const client=await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('UPDATE usuarios SET password_hash=$1 WHERE id=$2',[hash,reset.usuario_id]);
+    // También levanta un bloqueo por intentos fallidos (quien recupera la clave es el dueño del correo)
+    // y cierra todas las sesiones abiertas con la clave anterior.
+    await client.query(
+      'UPDATE usuarios SET password_hash=$1, password_cambiada_en=NOW(), intentos_fallidos=0, bloqueado_hasta=NULL WHERE id=$2',
+      [hash,reset.usuario_id]
+    );
     await client.query('UPDATE password_resets SET used_at=NOW() WHERE id=$1',[reset.id]);
     await client.query('COMMIT');
   } catch(e) { await client.query('ROLLBACK'); throw e; }
@@ -153,9 +164,14 @@ export async function changePassword(req,res){
     return res.status(400).json({error:'La nueva contraseña debe ser distinta de la actual'});
 
   const hash=await bcrypt.hash(passwordNueva,10);
-  await pool.query(
-    'UPDATE usuarios SET password_hash=$1, debe_cambiar_password=FALSE, intentos_fallidos=0, bloqueado_hasta=NULL WHERE id=$2',
+  // password_cambiada_en cierra las demás sesiones (otro dispositivo, o una sesión robada). Esta
+  // misma sesión recibe un token nuevo para no tener que volver a iniciar sesión.
+  const u=await pool.query(
+    `UPDATE usuarios SET password_hash=$1, password_cambiada_en=NOW(), debe_cambiar_password=FALSE, intentos_fallidos=0, bloqueado_hasta=NULL
+     WHERE id=$2 RETURNING id,email,rol,password_cambiada_en`,
     [hash,req.user.id]
   );
-  res.json({mensaje:'Contraseña actualizada correctamente'});
+  const token=firmarSesion(u.rows[0]);
+  setSessionCookie(res,token);
+  res.json({mensaje:'Contraseña actualizada correctamente',token});
 }

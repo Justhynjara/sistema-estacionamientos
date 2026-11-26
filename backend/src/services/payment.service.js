@@ -71,6 +71,14 @@ export async function confirmPayment(token) {
   if (!p.rowCount) throw new Error('Pago no encontrado');
   const payment = p.rows[0];
 
+  // Recargar la página de retorno (o un reintento de Transbank) trae el mismo token: se responde
+  // con el resultado ya guardado en vez de confirmar otra vez y arriesgar una segunda reserva.
+  if (payment.estado === 'APROBADO' && payment.ticket_id) {
+    const t = await pool.query('SELECT codigo_qr FROM tickets WHERE id=$1', [payment.ticket_id]);
+    return { aprobado: true, monto: Number(payment.monto), codigoQr: t.rows[0]?.codigo_qr };
+  }
+  if (payment.estado !== 'INICIADO') return { aprobado: false, monto: Number(payment.monto) };
+
   const tx = webpayTransaction();
   const result = await tx.commit(token);
   const aprobado = result.response_code === 0 && result.status === 'AUTHORIZED';

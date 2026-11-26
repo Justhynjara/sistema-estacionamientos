@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import crypto from 'node:crypto';
 import { app } from '../app.js';
 import { pool } from '../config/database.js';
 import { env } from '../config/env.js';
@@ -68,6 +69,56 @@ describe('seguridad: las sesiones se revocan al desactivar o degradar la cuenta'
     await pool.query('DELETE FROM usuarios WHERE id=$1', [id]);
     const r = await request(app).get('/api/parking/mine').set('Authorization', `Bearer ${token}`);
     assert.equal(r.status, 401);
+  });
+
+  // Si alguien robó una sesión, cambiar o recuperar la contraseña debe dejarlo fuera de inmediato,
+  // no 8 horas después cuando su token expire.
+  test('cambiar la contraseña invalida las sesiones anteriores y entrega una nueva', async () => {
+    const hash = await bcrypt.hash('clave12345', 4);
+    const email = `revocacion_cambio_${suffix}@demo.cl`;
+    const id = (await pool.query(
+      `INSERT INTO usuarios(nombre,email,password_hash,rol) VALUES('Cambio',$1,$2,'CLIENTE') RETURNING id`, [email, hash]
+    )).rows[0].id;
+    try {
+      const robado = tokenDe(id, email, 'CLIENTE');
+      const r = await request(app).post('/api/auth/change-password').set('Authorization', `Bearer ${robado}`)
+        .send({ passwordActual: 'clave12345', passwordNueva: 'otraClave678' });
+      assert.equal(r.status, 200);
+      assert.ok(r.body.token, 'devuelve la nueva sesión');
+      assert.match(String(r.headers['set-cookie']), /token=/);
+
+      const viejo = await request(app).get('/api/parking/mine').set('Authorization', `Bearer ${robado}`);
+      assert.equal(viejo.status, 401);
+      const nuevo = await request(app).get('/api/parking/mine').set('Authorization', `Bearer ${r.body.token}`);
+      assert.equal(nuevo.status, 200);
+      const login = await request(app).post('/api/auth/login').send({ email, password: 'otraClave678' });
+      const conLogin = await request(app).get('/api/parking/mine').set('Authorization', `Bearer ${login.body.token}`);
+      assert.equal(conLogin.status, 200);
+    } finally {
+      await pool.query('DELETE FROM usuarios WHERE id=$1', [id]);
+    }
+  });
+
+  test('recuperar la contraseña por correo invalida las sesiones anteriores', async () => {
+    const hash = await bcrypt.hash('clave12345', 4);
+    const email = `revocacion_reset_${suffix}@demo.cl`;
+    const id = (await pool.query(
+      `INSERT INTO usuarios(nombre,email,password_hash,rol) VALUES('Reset',$1,$2,'CLIENTE') RETURNING id`, [email, hash]
+    )).rows[0].id;
+    try {
+      const robado = tokenDe(id, email, 'CLIENTE');
+      const enlace = `reset-revocacion-${suffix}`;
+      await pool.query(
+        `INSERT INTO password_resets(usuario_id,token_hash,expires_at) VALUES($1,$2,NOW() + interval '30 minutes')`,
+        [id, crypto.createHash('sha256').update(enlace).digest('hex')]
+      );
+      const r = await request(app).post('/api/auth/reset-password').send({ token: enlace, password: 'nuevaClave678' });
+      assert.equal(r.status, 200);
+      const viejo = await request(app).get('/api/parking/mine').set('Authorization', `Bearer ${robado}`);
+      assert.equal(viejo.status, 401);
+    } finally {
+      await pool.query('DELETE FROM usuarios WHERE id=$1', [id]);
+    }
   });
 
   test('rechaza tokens sin firma (alg "none") y tokens firmados con otra clave', async () => {

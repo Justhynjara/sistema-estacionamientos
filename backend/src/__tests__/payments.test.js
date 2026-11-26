@@ -167,6 +167,27 @@ describe('pagos de reserva: reembolso cuando no queda cupo', () => {
     await setCupos(1);
   });
 
+  // Recargar la página de retorno (o que Transbank reintente) no debe volver a confirmar el pago
+  // ni crear otra reserva: responde con el resultado que ya quedó registrado.
+  test('volver dos veces del mismo pago no lo confirma de nuevo ni crea otra reserva', async () => {
+    const { token } = await crearPago();
+    const commit = mock.method(Tx, 'commit', async () => COMMIT_OK);
+    mock.method(Tx, 'refund', async () => ({ type: 'REVERSED' }));
+
+    const primera = await volverDeWebpay(token);
+    const reservasTrasPrimera = await reservas();
+    const segunda = await volverDeWebpay(token);
+
+    assert.equal(commit.mock.callCount(), 1);
+    assert.equal(await reservas(), reservasTrasPrimera);
+    assert.equal(paramsRedirect(segunda).get('pago'), 'aprobado');
+    assert.equal(paramsRedirect(segunda).get('reserva'), paramsRedirect(primera).get('reserva'));
+
+    const pago = await pagoPorToken(token);
+    await pool.query(`UPDATE tickets SET estado='CANCELADO' WHERE id=$1`, [pago.ticket_id]);
+    await setCupos(1);
+  });
+
   test('un pago rechazado por Transbank no intenta reembolsar', async () => {
     const { token } = await crearPago();
     mock.method(Tx, 'commit', async () => ({ response_code: -1, status: 'FAILED' }));

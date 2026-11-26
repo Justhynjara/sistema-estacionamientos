@@ -79,6 +79,22 @@ describe('tickets: propiedad y flujo', () => {
     assert.equal(after.rows[0].cupos_disponibles, before.rows[0].cupos_disponibles - 1);
   });
 
+  // Regresión IDOR/BOLA: /tickets/reserve no comprobaba de quién era el estacionamiento, así que
+  // cualquier dueño podía apartar gratis (sin micropago) los cupos de la competencia.
+  test('un dueño no puede reservar cupos en el estacionamiento de otro', async () => {
+    const before = await pool.query('SELECT cupos_disponibles FROM estacionamientos WHERE id=$1', [parkingA]);
+    const res = await request(app)
+      .post('/api/tickets/reserve')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ estacionamiento_id: parkingA, patente: 'IDOR12' });
+    assert.equal(res.status, 400);
+    assert.match(res.body.error, /no te pertenece/i);
+    const after = await pool.query('SELECT cupos_disponibles FROM estacionamientos WHERE id=$1', [parkingA]);
+    assert.equal(after.rows[0].cupos_disponibles, before.rows[0].cupos_disponibles);
+    const creados = await pool.query(`SELECT COUNT(*)::int AS n FROM tickets WHERE patente='IDOR12'`);
+    assert.equal(creados.rows[0].n, 0);
+  });
+
   test('el dueño de otro estacionamiento no puede validar una reserva ajena', async () => {
     const reserva = await request(app)
       .post('/api/tickets/reserve')

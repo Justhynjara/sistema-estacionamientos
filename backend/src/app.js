@@ -52,8 +52,12 @@ app.use(pinoHttp({logger, autoLogging:{ignore:req=>req.url==='/health'}}));
 // distintos, así que sin esto la cookie nunca llegaría.
 app.use(cors({origin:corsOrigin, credentials:true}));
 app.use(cookieParser());
-app.use(express.json({limit:'12mb'})); // las solicitudes de nuevos clientes incluyen fotos en base64
-app.use(express.urlencoded({extended:true}));
+// Solo "postular estacionamiento" recibe fotos en base64 y necesita 12 MB. Antes ese límite valía
+// para toda la API, incluido el login sin sesión: cualquiera podía obligar al servidor a leer y
+// parsear 12 MB por petición. El resto queda en 100 kB (de sobra para cualquier formulario).
+app.use('/api/solicitudes', express.json({limit:'12mb'}));
+app.use(express.json({limit:'100kb'}));
+app.use(express.urlencoded({extended:false, limit:'100kb'}));
 
 app.get('/health',(req,res)=>res.json({ok:true,service:'estacionamientos-api'}));
 app.use('/api/auth',authRoutes);

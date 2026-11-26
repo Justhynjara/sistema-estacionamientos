@@ -21,8 +21,12 @@ export async function auth(req,res,next){
     payload=jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] });
   } catch { return res.status(401).json({error:'Token inválido'}); }
 
-  const r=await pool.query('SELECT id,email,rol,debe_cambiar_password FROM usuarios WHERE id=$1 AND activo=true',[payload.id]);
+  const r=await pool.query('SELECT id,email,rol,debe_cambiar_password,password_cambiada_en FROM usuarios WHERE id=$1 AND activo=true',[payload.id]);
   if(!r.rowCount) return res.status(401).json({error:'Sesión inválida'});
+  // Un token emitido antes del último cambio de contraseña ya no vale: si alguien había robado la
+  // sesión, cambiar o recuperar la clave lo deja fuera al instante.
+  if(versionPassword(r.rows[0]) > (Number(payload.pc) || 0))
+    return res.status(401).json({error:'Tu contraseña cambió. Inicia sesión de nuevo.'});
   req.user={...payload, email:r.rows[0].email, rol:r.rows[0].rol, debeCambiarPassword:r.rows[0].debe_cambiar_password};
 
   // Cambio de clave obligatorio al primer ingreso: mientras la cuenta esté marcada, se bloquea
@@ -33,6 +37,12 @@ export async function auth(req,res,next){
     return res.status(403).json({error:'Debes cambiar tu contraseña antes de continuar',code:'PASSWORD_CHANGE_REQUIRED'});
 
   next();
+}
+
+// Versión de la contraseña que se guarda en el token (claim "pc"): el instante del último cambio en
+// milisegundos, o 0 si nunca cambió.
+export function versionPassword(usuario){
+  return usuario?.password_cambiada_en ? new Date(usuario.password_cambiada_en).getTime() : 0;
 }
 
 const RUTAS_PERMITIDAS = new Set(['/api/auth/me','/api/auth/change-password']);

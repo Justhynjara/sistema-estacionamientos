@@ -188,7 +188,10 @@ function CambiarPasswordObligatorio({onListo,onSalir}){
     if(nueva!==confirmar){ setError('Las nuevas contraseñas no coinciden'); return; }
     setLoading(true);
     try{
-      await api.post('/auth/change-password',{passwordActual:actual,passwordNueva:nueva});
+      const r=await api.post('/auth/change-password',{passwordActual:actual,passwordNueva:nueva});
+      // Cambiar la clave revoca los tokens anteriores: la app nativa (que no usa cookie) debe
+      // quedarse con el nuevo para no perder la sesión. En la web la cookie ya viene renovada.
+      guardarSesionNativa(r.data?.token);
       onListo();
     }catch(err){ setError(err.response?.data?.error || 'No se pudo cambiar la contraseña'); }
     finally{ setLoading(false); }

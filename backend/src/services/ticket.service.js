@@ -137,7 +137,9 @@ export async function activeTickets(clienteId, estacionamientoId){
   return r.rows;
 }
 
-export async function reserveTicket(estacionamientoId, patente){
+// clienteId: en la reserva manual del dueño, el estacionamiento debe ser suyo. La reserva que nace de
+// un micropago aprobado (confirmPayment) no lo pasa: ahí la hace el conductor, no un dueño.
+export async function reserveTicket(estacionamientoId, patente, clienteId=null){
   const ttlMin=await getReservationTtlMin();
   const client=await pool.connect();
   try {
@@ -147,6 +149,7 @@ export async function reserveTicket(estacionamientoId, patente){
       [estacionamientoId]
     );
     if(!p.rowCount) throw new Error('Estacionamiento no encontrado');
+    if(clienteId && p.rows[0].cliente_id !== clienteId) throw new Error('Este estacionamiento no te pertenece');
     const cerrado=motivoNoReservable(p.rows[0].horario, ttlMin);
     if(cerrado) throw new Error(cerrado);
     if(p.rows[0].cupos_disponibles <= 0) throw new Error('Sin cupos disponibles');

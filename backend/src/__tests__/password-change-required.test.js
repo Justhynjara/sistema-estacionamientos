@@ -104,9 +104,13 @@ describe('cambio de contraseña obligatorio al primer ingreso', () => {
     const r = await pool.query('SELECT debe_cambiar_password FROM usuarios WHERE id=$1', [nuevoId]);
     assert.equal(r.rows[0].debe_cambiar_password, false);
 
-    // El mismo token (misma sesión) ya no está bloqueado.
-    const activo = await request(app).get('/api/tickets/active').set('Authorization', `Bearer ${tokenNuevo}`);
+    // La sesión sigue con el token nuevo que entrega el cambio (cookie y cuerpo); el anterior se
+    // revoca junto con la clave temporal.
+    assert.ok(cambio.body.token);
+    const activo = await request(app).get('/api/tickets/active').set('Authorization', `Bearer ${cambio.body.token}`);
     assert.equal(activo.status, 200);
+    const viejo = await request(app).get('/api/tickets/active').set('Authorization', `Bearer ${tokenNuevo}`);
+    assert.equal(viejo.status, 401);
 
     // Entrar con la clave nueva ya no pide cambio.
     const login = await request(app).post('/api/auth/login').send({ email: nuevoEmail, password: CLAVE_NUEVA });

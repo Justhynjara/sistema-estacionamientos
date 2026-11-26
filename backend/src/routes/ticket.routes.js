@@ -31,7 +31,7 @@ r.get('/active',auth,roles('CLIENTE'),validateQuery(activeQuerySchema),async(req
 // Reserva manual (sin micropago): solo el dueño/personal del estacionamiento, ej. reservas telefónicas.
 // El público en general reserva vía POST /payments/webpay/reserve-start (con micropago anti-reservas-falsas).
 r.post('/reserve',auth,roles('CLIENTE'),validateBody(reserveTicketSchema),async(req,res)=>{
-  try{res.status(201).json(await reserveTicket(req.body.estacionamiento_id,req.body.patente));}
+  try{res.status(201).json(await reserveTicket(req.body.estacionamiento_id,req.body.patente,req.user.id));}
   catch(e){res.status(400).json({error:e.message});}
 });
 
