@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { api } from './services/api.js';
 import QRCodeCanvas from './QRCode.jsx';
 import Pagination, { usePagination } from './Pagination.jsx';
 import { imprimirTicket } from './utils/print.js';
 import QRScanner from './QRScanner.jsx';
+// El lector de patentes (y su OCR) se descarga solo cuando el cajero abre la cámara.
+const PatenteScanner = lazy(() => import('./PatenteScanner.jsx'));
 import { qrPayload, extraerCodigoQR } from './utils/qr.js';
 import { formatDuracion, formatTarifa } from './utils/tarifa.js';
 import Tarifa from './Tarifa.jsx';
@@ -386,7 +388,7 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
   const [modoDirecto] = useState(() => !!ticketInicial);
 
   function iniciarEmision(p) {
-    setEmitiendo({ p, patente: '', loading: false });
+    setEmitiendo({ p, patente: '', loading: false, escaneando: false, leidaConCamara: false });
   }
 
   async function confirmarEmision() {
@@ -471,11 +473,24 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
               className="mono"
               placeholder="Patente del vehículo (opcional)"
               value={emitiendo.patente}
-              onChange={e => setEmitiendo({ ...emitiendo, patente: e.target.value, error: '' })}
+              onChange={e => setEmitiendo({ ...emitiendo, patente: e.target.value, error: '', leidaConCamara: false })}
               aria-label="Patente del vehículo"
+              maxLength={12}
               autoFocus
             />
+            <button type="button" className="secondary" onClick={() => setEmitiendo(e => ({ ...e, escaneando: true }))} disabled={emitiendo.loading || emitiendo.escaneando}>
+              <Icon name="camera" />Leer con cámara
+            </button>
           </div>
+          {emitiendo.leidaConCamara && <p className="muted small patente-leida" role="status">Leída con cámara — revisa antes de emitir.</p>}
+          {emitiendo.escaneando && (
+            <Suspense fallback={<p className="muted small" role="status">Abriendo cámara…</p>}>
+              <PatenteScanner
+                onResult={patente => setEmitiendo(e => e && ({ ...e, patente, escaneando: false, leidaConCamara: true, error: '' }))}
+                onClose={() => setEmitiendo(e => e && ({ ...e, escaneando: false }))}
+              />
+            </Suspense>
+          )}
           {emitiendo.error && <p className="badge off" role="alert">{emitiendo.error}</p>}
           <div className="row-form" style={{ marginTop: 12 }}>
             <button type="button" onClick={confirmarEmision} disabled={emitiendo.loading}>

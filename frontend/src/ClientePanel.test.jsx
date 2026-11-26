@@ -6,6 +6,16 @@ vi.mock('./services/api.js', () => ({
   api: { get: vi.fn(), post: vi.fn() }
 }));
 
+// El lector real usa la cámara y tesseract; aquí se reemplaza por un botón que entrega una lectura.
+vi.mock('./PatenteScanner.jsx', () => ({
+  default: ({ onResult, onClose }) => (
+    <div>
+      <button type="button" onClick={() => onResult('BBCD12')}>simular lectura</button>
+      <button type="button" onClick={onClose}>Cerrar lector</button>
+    </div>
+  )
+}));
+
 import ClientePanel from './ClientePanel.jsx';
 import { api } from './services/api.js';
 
@@ -263,5 +273,56 @@ describe('ClientePanel — dashboard', () => {
     await user.click(screen.getByRole('button', { name: /reintentar/i }));
     await screen.findByText('$0');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('ClientePanel — leer la patente con la cámara', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.get.mockImplementation(url => {
+      if (url === '/parking/mine') return Promise.resolve({ data: parking });
+      if (url === '/tickets/active') return Promise.resolve({ data: [] });
+      return Promise.resolve({ data: [] });
+    });
+  });
+
+  async function abrirEmision(user) {
+    render(<ClientePanel />);
+    await user.click(await screen.findByRole('button', { name: /abrir parking centro/i }));
+    await user.click(await screen.findByRole('button', { name: /emitir ticket en parking centro/i }));
+  }
+
+  test('el botón Leer con cámara abre el lector y rellena la patente sin emitir', async () => {
+    const user = userEvent.setup();
+    await abrirEmision(user);
+    await user.click(screen.getByRole('button', { name: /leer con cámara/i }));
+    await user.click(await screen.findByRole('button', { name: 'simular lectura' }));
+
+    expect(screen.getByLabelText('Patente del vehículo')).toHaveValue('BBCD12');
+    expect(screen.getByText(/leída con cámara — revisa antes de emitir/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'simular lectura' })).not.toBeInTheDocument();
+    // La lectura nunca emite sola: eso sigue siendo "Confirmar emisión".
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  test('editar la patente a mano quita el aviso de lectura por cámara', async () => {
+    const user = userEvent.setup();
+    await abrirEmision(user);
+    await user.click(screen.getByRole('button', { name: /leer con cámara/i }));
+    await user.click(await screen.findByRole('button', { name: 'simular lectura' }));
+    await user.type(screen.getByLabelText('Patente del vehículo'), '3');
+
+    expect(screen.queryByText(/leída con cámara/i)).not.toBeInTheDocument();
+  });
+
+  test('cerrar el lector deja escribir la patente a mano', async () => {
+    const user = userEvent.setup();
+    await abrirEmision(user);
+    await user.click(screen.getByRole('button', { name: /leer con cámara/i }));
+    await user.click(await screen.findByRole('button', { name: 'Cerrar lector' }));
+
+    expect(screen.queryByRole('button', { name: 'simular lectura' })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Patente del vehículo'), 'ab1234');
+    expect(screen.getByLabelText('Patente del vehículo')).toHaveValue('ab1234');
   });
 });

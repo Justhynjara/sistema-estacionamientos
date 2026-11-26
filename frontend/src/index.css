@@ -1087,3 +1087,10 @@ body:has(.cookie-notice){padding-bottom:var(--aviso-cookies, 0px)}
   .chatbot-suggestions{flex-wrap:nowrap;overflow-x:auto;padding-bottom:8px}
   .chatbot-suggestions button{flex:none}
 }
+
+/* Lector de patentes: el recuadro tiene la proporción de una placa chilena y oscurece el resto del
+   cuadro, para que el cajero sepa exactamente qué zona se está leyendo. */
+.patente-visor{position:relative;width:100%;max-width:420px;margin:10px auto 0;border-radius:8px;overflow:hidden;background:var(--ink)}
+.patente-visor video{display:block;width:100%;height:auto}
+.patente-recuadro{position:absolute;left:10%;width:80%;aspect-ratio:3.4;top:50%;transform:translateY(-50%);border:3px solid #fff;border-radius:6px;box-shadow:0 0 0 9999px rgba(14,23,38,.45);pointer-events:none}
+.patente-leida{margin-top:6px}
