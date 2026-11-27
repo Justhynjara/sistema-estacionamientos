@@ -1,3 +1,4 @@
+import { responderErrorNegocio } from '../utils/errores.js';
 import {Router} from 'express';
 import {startReservationPayment,confirmPayment,getReservaMontoClp} from '../services/payment.service.js';
 import {getReservationTtlMin} from '../services/ticket.service.js';
@@ -20,7 +21,7 @@ r.get('/reserva-config',async(req,res)=>{
 // cajero con su propio POS físico (ver POST /tickets/close, campo metodo_pago).
 r.post('/webpay/reserve-start',reservaLimiter,validateBody(startReservationPaymentSchema),async(req,res)=>{
   try{res.json(await startReservationPayment(req.body.estacionamiento_id,req.body.patente));}
-  catch(e){res.status(400).json({error:e.message});}
+  catch(e){responderErrorNegocio(res,e);}
 });
 
 // Transbank redirige aquí tras el pago (normalmente POST, a veces GET según el paso del flujo),

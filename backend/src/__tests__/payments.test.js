@@ -188,6 +188,24 @@ describe('pagos de reserva: reembolso cuando no queda cupo', () => {
     await setCupos(1);
   });
 
+  // Regresión: las rutas respondían e.message de CUALQUIER excepción. Un fallo interno (Transbank
+  // caído, la base sin conexión) mostraba al usuario direcciones y detalles de la infraestructura.
+  test('un error interno al iniciar el pago responde un mensaje genérico, sin detalles', async () => {
+    mock.method(Tx, 'create', async () => { throw new Error('connect ECONNREFUSED 10.9.8.7:443 (webpay3gint interno)'); });
+    const res = await request(app).post('/api/payments/webpay/reserve-start').send({ estacionamiento_id: parkingId, patente: 'ER1234' });
+    assert.equal(res.status, 500);
+    assert.equal(res.body.error, 'Ocurrió un error inesperado en el servidor');
+    assert.equal(JSON.stringify(res.body).includes('10.9.8.7'), false);
+  });
+
+  test('los errores de negocio siguen llegando con su mensaje', async () => {
+    await setCupos(0);
+    const res = await request(app).post('/api/payments/webpay/reserve-start').send({ estacionamiento_id: parkingId, patente: 'ER1235' });
+    await setCupos(1);
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error, 'Sin cupos disponibles');
+  });
+
   test('un pago rechazado por Transbank no intenta reembolsar', async () => {
     const { token } = await crearPago();
     mock.method(Tx, 'commit', async () => ({ response_code: -1, status: 'FAILED' }));

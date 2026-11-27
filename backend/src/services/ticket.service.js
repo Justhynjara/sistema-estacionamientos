@@ -1,3 +1,4 @@
+import { ErrorNegocio } from '../utils/errores.js';
 import { pool } from '../config/database.js';
 import { generateQR } from '../utils/generateQR.js';
 import { getIO } from '../sockets/io.js';
@@ -42,7 +43,7 @@ export async function exigirPatenteLibre(db, estacionamientoId, patente){
     `SELECT estado FROM tickets WHERE estacionamiento_id=$1 AND patente=$2 AND estado IN ('ACTIVO','RESERVADO') LIMIT 1`,
     [estacionamientoId, patente]
   );
-  if(r.rowCount) throw new Error(r.rows[0].estado === 'ACTIVO'
+  if(r.rowCount) throw new ErrorNegocio(r.rows[0].estado === 'ACTIVO'
     ? `La patente ${patente} ya tiene un ticket activo en este estacionamiento`
     : `La patente ${patente} ya tiene una reserva vigente en este estacionamiento`);
 }
@@ -55,9 +56,9 @@ export async function createTicket(estacionamientoId, patente, clienteId){
       'SELECT * FROM estacionamientos WHERE id=$1 AND estado=true FOR UPDATE',
       [estacionamientoId]
     );
-    if(!p.rowCount) throw new Error('Estacionamiento no encontrado');
-    if(p.rows[0].cliente_id !== clienteId) throw new Error('Este estacionamiento no te pertenece');
-    if(p.rows[0].cupos_disponibles <= 0) throw new Error('Sin cupos disponibles');
+    if(!p.rowCount) throw new ErrorNegocio('Estacionamiento no encontrado');
+    if(p.rows[0].cliente_id !== clienteId) throw new ErrorNegocio('Este estacionamiento no te pertenece');
+    if(p.rows[0].cupos_disponibles <= 0) throw new ErrorNegocio('Sin cupos disponibles');
     await exigirPatenteLibre(client, estacionamientoId, patente);
 
     const qr=generateQR();
@@ -85,9 +86,9 @@ export async function closeTicket(qr, clienteId, metodoPago, cotizacion=null){
        FROM tickets t JOIN estacionamientos e ON e.id=t.estacionamiento_id
        WHERE t.codigo_qr=$1 AND t.estado='ACTIVO' FOR UPDATE`, [qr]
     );
-    if(!t.rowCount) throw new Error('Ticket activo no encontrado');
+    if(!t.rowCount) throw new ErrorNegocio('Ticket activo no encontrado');
     const row=t.rows[0];
-    if(row.cliente_id !== clienteId) throw new Error('Este ticket no pertenece a uno de tus estacionamientos');
+    if(row.cliente_id !== clienteId) throw new ErrorNegocio('Este ticket no pertenece a uno de tus estacionamientos');
     const actual=await calcularMonto(row.id,row.fecha_entrada,row.precio_minuto,row.tarifa_minima,undefined,row.tarifas_horario);
     // Si el dueño cotizó hace poco, se cobra lo que le dijo al cliente; nunca más que el cálculo
     // actual (p. ej. si el admin bajó la tarifa entremedio).
@@ -116,9 +117,9 @@ export async function quoteTicket(qr, clienteId){
      FROM tickets t JOIN estacionamientos e ON e.id=t.estacionamiento_id
      WHERE t.codigo_qr=$1 AND t.estado='ACTIVO'`, [qr]
   );
-  if(!t.rowCount) throw new Error('Ticket activo no encontrado');
+  if(!t.rowCount) throw new ErrorNegocio('Ticket activo no encontrado');
   const row=t.rows[0];
-  if(row.cliente_id !== clienteId) throw new Error('Este ticket no pertenece a uno de tus estacionamientos');
+  if(row.cliente_id !== clienteId) throw new ErrorNegocio('Este ticket no pertenece a uno de tus estacionamientos');
   const {monto,descuento,minutos}=await calcularMonto(row.id,row.fecha_entrada,row.precio_minuto,row.tarifa_minima,undefined,row.tarifas_horario);
   const {token,expira}=firmarCotizacion({codigo_qr:row.codigo_qr,monto,descuento,minutos});
   return {...row, monto, minutos, descuentoReserva:descuento, cotizacion:token, cotizacion_expira:expira};
@@ -148,11 +149,11 @@ export async function reserveTicket(estacionamientoId, patente, clienteId=null){
       'SELECT * FROM estacionamientos WHERE id=$1 AND estado=true FOR UPDATE',
       [estacionamientoId]
     );
-    if(!p.rowCount) throw new Error('Estacionamiento no encontrado');
-    if(clienteId && p.rows[0].cliente_id !== clienteId) throw new Error('Este estacionamiento no te pertenece');
+    if(!p.rowCount) throw new ErrorNegocio('Estacionamiento no encontrado');
+    if(clienteId && p.rows[0].cliente_id !== clienteId) throw new ErrorNegocio('Este estacionamiento no te pertenece');
     const cerrado=motivoNoReservable(p.rows[0].horario, ttlMin);
-    if(cerrado) throw new Error(cerrado);
-    if(p.rows[0].cupos_disponibles <= 0) throw new Error('Sin cupos disponibles');
+    if(cerrado) throw new ErrorNegocio(cerrado);
+    if(p.rows[0].cupos_disponibles <= 0) throw new ErrorNegocio('Sin cupos disponibles');
     await exigirPatenteLibre(client, estacionamientoId, patente);
 
     const qr=generateQR();
@@ -180,7 +181,7 @@ export async function getReservaPublica(qr){
      FROM tickets t JOIN estacionamientos e ON e.id=t.estacionamiento_id
      WHERE t.codigo_qr IN ($1, lower($1)) AND t.estado IN ('RESERVADO','ACTIVO')`, [qr]
   );
-  if(!r.rowCount) throw new Error('Reserva no encontrada o ya expiró');
+  if(!r.rowCount) throw new ErrorNegocio('Reserva no encontrada o ya expiró');
   return { ...r.rows[0], ahora: new Date().toISOString() };
 }
 
@@ -196,7 +197,7 @@ export async function getTicketPublico(qr){
      -- Los códigos se generan en minúsculas: uno transcrito a mano en mayúsculas también se encuentra.
      WHERE t.codigo_qr IN ($1, lower($1))`, [qr]
   );
-  if(!r.rowCount) throw new Error('Ticket no encontrado');
+  if(!r.rowCount) throw new ErrorNegocio('Ticket no encontrado');
   const row=r.rows[0];
   const ahora=Date.now();
   const res={
@@ -233,9 +234,9 @@ export async function checkinTicket(qr, clienteId){
        FROM tickets t JOIN estacionamientos e ON e.id=t.estacionamiento_id
        WHERE t.codigo_qr=$1 AND t.estado='RESERVADO' FOR UPDATE`, [qr]
     );
-    if(!t.rowCount) throw new Error('Reserva no encontrada o ya utilizada');
+    if(!t.rowCount) throw new ErrorNegocio('Reserva no encontrada o ya utilizada');
     const row=t.rows[0];
-    if(row.cliente_id !== clienteId) throw new Error('Esta reserva no pertenece a uno de tus estacionamientos');
+    if(row.cliente_id !== clienteId) throw new ErrorNegocio('Esta reserva no pertenece a uno de tus estacionamientos');
     if(new Date(row.reserva_expira) < new Date()){
       await client.query(`UPDATE tickets SET estado='CANCELADO' WHERE id=$1`,[row.id]);
       const upd=await client.query(
@@ -244,7 +245,7 @@ export async function checkinTicket(qr, clienteId){
       );
       await client.query('COMMIT');
       emitCupos(row.estacionamiento_id, upd.rows[0].cupos_disponibles, upd.rows[0].cupo_maximo);
-      throw new Error('La reserva expiró y el cupo fue liberado');
+      throw new ErrorNegocio('La reserva expiró y el cupo fue liberado');
     }
     const upd=await client.query(
       `UPDATE tickets SET estado='ACTIVO', fecha_entrada=NOW(), reserva_expira=NULL WHERE id=$1 RETURNING *`,

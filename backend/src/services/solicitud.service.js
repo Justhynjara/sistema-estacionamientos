@@ -1,3 +1,4 @@
+import { ErrorNegocio } from '../utils/errores.js';
 import { pool } from '../config/database.js';
 import { registrarAuditoria } from './audit.service.js';
 
@@ -31,7 +32,7 @@ export async function listSolicitudes(estado) {
 
 export async function getSolicitud(id) {
   const r = await pool.query(`SELECT * FROM solicitudes_cliente WHERE id=$1`, [id]);
-  if (!r.rowCount) throw new Error('Solicitud no encontrada');
+  if (!r.rowCount) throw new ErrorNegocio('Solicitud no encontrada');
   return r.rows[0];
 }
 
@@ -42,7 +43,7 @@ export async function revisarSolicitud(id, estado, comentario, revisorId) {
      RETURNING id,estado,comentario_soporte`,
     [estado, comentario || null, revisorId, id]
   );
-  if (!r.rowCount) throw new Error('La solicitud ya fue revisada o no existe');
+  if (!r.rowCount) throw new ErrorNegocio('La solicitud ya fue revisada o no existe');
   await registrarAuditoria(revisorId, 'solicitud.revisar', 'solicitud', id, { estado, comentario: comentario || null });
   return r.rows[0];
 }
@@ -54,7 +55,7 @@ export async function marcarProcesada(id, adminId) {
      RETURNING id,estado`,
     [id]
   );
-  if (!r.rowCount) throw new Error('La solicitud no está aprobada o no existe');
+  if (!r.rowCount) throw new ErrorNegocio('La solicitud no está aprobada o no existe');
   await registrarAuditoria(adminId, 'solicitud.procesar', 'solicitud', id);
   return r.rows[0];
 }

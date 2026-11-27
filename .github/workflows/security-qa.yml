@@ -11,6 +11,7 @@ on:
       - 'backend/**'
       - 'frontend/**'
       - '.github/workflows/security-qa.yml'
+      - '.gitleaksignore'
 
 permissions:
   contents: read
@@ -33,6 +34,40 @@ jobs:
       - name: Auditar frontend
         working-directory: frontend
         run: npm audit --omit=dev --audit-level=moderate
+
+  # SAST: busca patrones inseguros en el código (inyección SQL, XSS, eval, secretos en el código,
+  # malas prácticas de Express/React). Falla solo con hallazgos de severidad ERROR.
+  # seeds.sql se excluye: sus hashes bcrypt son los de las cuentas demo locales (clave "password",
+  # documentadas en el README); ese archivo solo lo carga el Postgres de docker-compose.
+  sast:
+    name: Análisis estático (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:1.186.0
+    steps:
+      - uses: actions/checkout@v5
+      - name: Semgrep
+        run: >-
+          semgrep scan --metrics=off --error --severity ERROR
+          --config p/javascript --config p/nodejs --config p/expressjs --config p/react
+          --config p/secrets --config p/sql-injection
+          --exclude node_modules --exclude dist --exclude 'frontend/public'
+          --exclude 'backend/src/db/seeds.sql'
+          backend/src frontend/src
+
+  # Secretos: revisa TODO el historial de git, no solo el último commit (una clave borrada en un
+  # commit posterior sigue expuesta en el historial). Los falsos positivos revisados a mano van en
+  # .gitleaksignore, por su huella exacta.
+  secret-scan:
+    name: Escaneo de secretos (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - name: Gitleaks sobre el historial completo
+        run: >-
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1
+          git /repo --redact --no-banner --exit-code 1
 
   backend-tests:
     name: Suite de tests del backend
@@ -108,7 +143,7 @@ jobs:
   # otro cada 6 h; y cuando una corrida vuelve a pasar, se cierra solo.
   reportar-falla:
     name: Crear o actualizar el issue si algo falló
-    needs: [dependency-audit, backend-tests, frontend-tests, production-security-smoke-test]
+    needs: [dependency-audit, sast, secret-scan, backend-tests, frontend-tests, production-security-smoke-test]
     if: failure()
     runs-on: ubuntu-latest
     permissions:
@@ -139,7 +174,7 @@ jobs:
 
   cerrar-issues-resueltos:
     name: Cerrar issues de fallas anteriores
-    needs: [dependency-audit, backend-tests, frontend-tests, production-security-smoke-test]
+    needs: [dependency-audit, sast, secret-scan, backend-tests, frontend-tests, production-security-smoke-test]
     if: success()
     runs-on: ubuntu-latest
     permissions:

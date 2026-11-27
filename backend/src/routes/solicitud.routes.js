@@ -1,3 +1,4 @@
+import { responderErrorNegocio } from '../utils/errores.js';
 import { Router } from 'express';
 import { auth } from '../middleware/auth.middleware.js';
 import { roles } from '../middleware/role.middleware.js';
@@ -29,19 +30,19 @@ r.get('/', auth, roles('SOPORTE', 'ADMIN'), validateQuery(listSolicitudesQuerySc
 
 r.get('/:id', auth, roles('SOPORTE', 'ADMIN'), validateParams(idParamSchema), async (req, res) => {
   try { res.json(await getSolicitud(req.params.id)); }
-  catch (e) { res.status(404).json({ error: e.message }); }
+  catch(e){responderErrorNegocio(res,e,404);}
 });
 
 // Soporte valida los requisitos y aprueba o rechaza la postulación.
 r.patch('/:id/revision', auth, roles('SOPORTE'), validateParams(idParamSchema), validateBody(revisarSolicitudSchema), async (req, res) => {
   try { res.json(await revisarSolicitud(req.params.id, req.body.estado, req.body.comentario, req.user.id)); }
-  catch (e) { res.status(400).json({ error: e.message }); }
+  catch(e){responderErrorNegocio(res,e);}
 });
 
 // Admin marca la solicitud como procesada una vez creó el usuario/estacionamiento correspondiente.
 r.patch('/:id/procesar', auth, roles('ADMIN'), validateParams(idParamSchema), async (req, res) => {
   try { res.json(await marcarProcesada(req.params.id, req.user.id)); }
-  catch (e) { res.status(400).json({ error: e.message }); }
+  catch(e){responderErrorNegocio(res,e);}
 });
 
 export default r;

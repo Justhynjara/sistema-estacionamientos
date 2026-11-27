@@ -1,3 +1,4 @@
+import { ErrorNegocio } from '../utils/errores.js';
 import crypto from 'crypto';
 import { pool } from '../config/database.js';
 import { env } from '../config/env.js';
@@ -37,13 +38,13 @@ export async function getReservaMontoClp() {
 
 export async function startReservationPayment(estacionamientoId, patente) {
   const p = await pool.query('SELECT id,cupos_disponibles,estado,horario FROM estacionamientos WHERE id=$1', [estacionamientoId]);
-  if (!p.rowCount || !p.rows[0].estado) throw new Error('Estacionamiento no encontrado');
+  if (!p.rowCount || !p.rows[0].estado) throw new ErrorNegocio('Estacionamiento no encontrado');
   // Antes de cobrar: no se paga una reserva en un estacionamiento cerrado (o que cierra antes de
   // que venza la reserva). Si cerrara justo entre el pago y la confirmación, reserveTicket lo
   // rechaza y el cobro se anula como en el caso sin cupo.
   const cerrado = motivoNoReservable(p.rows[0].horario, await getReservationTtlMin());
-  if (cerrado) throw new Error(cerrado);
-  if (p.rows[0].cupos_disponibles <= 0) throw new Error('Sin cupos disponibles');
+  if (cerrado) throw new ErrorNegocio(cerrado);
+  if (p.rows[0].cupos_disponibles <= 0) throw new ErrorNegocio('Sin cupos disponibles');
   await exigirPatenteLibre(pool, estacionamientoId, patente);
 
   const monto = await getReservaMontoClp();
@@ -68,7 +69,7 @@ export async function startReservationPayment(estacionamientoId, patente) {
 // micropago anti-fraude de la reserva pública (startReservationPayment más arriba).
 export async function confirmPayment(token) {
   const p = await pool.query(`SELECT * FROM payments WHERE token = $1 AND tipo='RESERVA'`, [token]);
-  if (!p.rowCount) throw new Error('Pago no encontrado');
+  if (!p.rowCount) throw new ErrorNegocio('Pago no encontrado');
   const payment = p.rows[0];
 
   // Recargar la página de retorno (o un reintento de Transbank) trae el mismo token: se responde
