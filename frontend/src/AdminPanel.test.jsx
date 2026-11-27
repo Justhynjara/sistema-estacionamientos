@@ -102,3 +102,66 @@ describe('AdminPanel — eliminar estacionamiento', () => {
     expect(api.delete).not.toHaveBeenCalled();
   });
 });
+
+describe('AdminPanel — alta por invitación', () => {
+  test('el formulario no pide contraseña y avisa que se envió la invitación', async () => {
+    api.post.mockResolvedValue({ data: { id: 'n1', email: 'nueva@x.cl', invitacion: 'enviada' } });
+    const user = userEvent.setup();
+    render(<AdminPanel user={{ id: 'me' }} />);
+    await screen.findByText('Alfredo');
+
+    expect(screen.queryByLabelText('Contraseña')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Nombre'), 'Nueva Persona');
+    await user.type(screen.getByLabelText('Email'), 'nueva@x.cl');
+    await user.click(screen.getByRole('button', { name: /crear usuario/i }));
+
+    expect(api.post).toHaveBeenCalledWith('/admin/users', { nombre: 'Nueva Persona', email: 'nueva@x.cl', rol: 'USUARIO' });
+    expect(await screen.findByRole('status')).toHaveTextContent(/enviamos un enlace de activación a nueva@x.cl/i);
+  });
+
+  test('si el correo falla, lo dice para que el admin reenvíe la invitación', async () => {
+    api.post.mockResolvedValue({ data: { id: 'n1', email: 'nueva@x.cl', invitacion: 'fallida' } });
+    const user = userEvent.setup();
+    render(<AdminPanel user={{ id: 'me' }} />);
+    await screen.findByText('Alfredo');
+    await user.type(screen.getByLabelText('Nombre'), 'Nueva Persona');
+    await user.type(screen.getByLabelText('Email'), 'nueva@x.cl');
+    await user.click(screen.getByRole('button', { name: /crear usuario/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no se pudo enviar el correo/i);
+  });
+
+  test('una cuenta pendiente se marca y permite reenviar la invitación', async () => {
+    api.get.mockImplementation(url => {
+      if (url === '/admin/users') return Promise.resolve({ data: [...users, { id: 'p', nombre: 'Pendiente', email: 'pend@x.cl', rol: 'CLIENTE', activo: true, pendiente_activacion: true }] });
+      return Promise.resolve({ data: [] });
+    });
+    api.post.mockResolvedValue({ data: { invitacion: 'enviada' } });
+    const user = userEvent.setup();
+    render(<AdminPanel user={{ id: 'me' }} />);
+    const fila = (await screen.findByText('Pendiente')).closest('tr');
+    expect(within(fila).getByText('Sin activar')).toBeInTheDocument();
+    await user.click(within(fila).getByRole('button', { name: /reenviar invitación/i }));
+    expect(api.post).toHaveBeenCalledWith('/admin/users/p/invitacion');
+    expect(await within(fila).findByText(/invitación reenviada/i)).toBeInTheDocument();
+    // Las cuentas ya activas no muestran el botón.
+    const activa = screen.getByText('Manuel').closest('tr');
+    expect(within(activa).queryByRole('button', { name: /reenviar invitación/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('AdminPanel — verificación en dos pasos', () => {
+  test('muestra quién la tiene y permite restablecerla tras confirmar', async () => {
+    api.get.mockImplementation(url => {
+      if (url === '/admin/users') return Promise.resolve({ data: [...users, { id: 'm', nombre: 'Con MFA', email: 'mfa@x.cl', rol: 'CLIENTE', activo: true, mfa_activo: true }] });
+      return Promise.resolve({ data: [] });
+    });
+    api.post.mockResolvedValue({ data: { mensaje: 'ok' } });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<AdminPanel user={{ id: 'me' }} />);
+    const fila = (await screen.findByText('Con MFA')).closest('tr');
+    expect(within(fila).getByText('2 pasos')).toBeInTheDocument();
+    await user.click(within(fila).getByRole('button', { name: /restablecer 2 pasos/i }));
+    expect(api.post).toHaveBeenCalledWith('/admin/users/m/mfa/restablecer');
+  });
+});

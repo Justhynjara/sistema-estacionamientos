@@ -71,6 +71,86 @@ describe('App', () => {
     expect(localStorage.getItem('token')).toBeNull(); // ya no se guarda nada ahí
   });
 
+  describe('verificación en dos pasos', () => {
+    async function irAlCodigo(user) {
+      api.post.mockResolvedValueOnce({ data: { mfaRequerido: true, mfaToken: 'tok-intermedio' } });
+      render(<App />);
+      await screen.findByText('MockBuscarCercanos');
+      await user.click(screen.getByRole('button', { name: /acceso dueños/i }));
+      await user.type(screen.getByLabelText('Email'), 'cliente@demo.cl');
+      await user.type(screen.getByLabelText('Contraseña'), 'password');
+      await user.click(screen.getByRole('button', { name: /iniciar sesión/i }));
+      return screen.findByLabelText('Código de verificación');
+    }
+
+    test('con la verificación activa pide el código y entra al confirmarlo', async () => {
+      const user = userEvent.setup();
+      const campo = await irAlCodigo(user);
+      expect(screen.queryByText('MockClientePanel')).not.toBeInTheDocument();
+
+      api.post.mockResolvedValueOnce({ data: { token: 't', user: { id: '1', nombre: 'Cliente Demo', email: 'cliente@demo.cl', rol: 'CLIENTE' } } });
+      await user.type(campo, '123456');
+      await user.click(screen.getByRole('button', { name: /verificar/i }));
+
+      expect(api.post).toHaveBeenLastCalledWith('/auth/mfa/verificar', { mfaToken: 'tok-intermedio', codigo: '123456' });
+      expect(await screen.findByText('MockClientePanel')).toBeInTheDocument();
+    });
+
+    test('un código incorrecto se avisa junto al campo y permite reintentar', async () => {
+      const user = userEvent.setup();
+      const campo = await irAlCodigo(user);
+      api.post.mockRejectedValueOnce({ response: { status: 401, data: { error: 'Código incorrecto o vencido.' } } });
+      await user.type(campo, '000000');
+      await user.click(screen.getByRole('button', { name: /verificar/i }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Código incorrecto o vencido.');
+      expect(screen.getByLabelText('Código de verificación')).toHaveValue('');
+    });
+
+    test('se puede usar un código de respaldo', async () => {
+      const user = userEvent.setup();
+      await irAlCodigo(user);
+      await user.click(screen.getByRole('button', { name: /usar un código de respaldo/i }));
+      api.post.mockResolvedValueOnce({ data: { token: 't', user: { id: '1', nombre: 'Cliente Demo', email: 'c@x.cl', rol: 'CLIENTE' }, codigosRespaldoRestantes: 2 } });
+      await user.type(screen.getByLabelText('Código de respaldo'), 'ABCD-EF23');
+      await user.click(screen.getByRole('button', { name: /verificar/i }));
+      expect(api.post).toHaveBeenLastCalledWith('/auth/mfa/verificar', { mfaToken: 'tok-intermedio', codigo: 'ABCD-EF23' });
+      expect(await screen.findByText('MockClientePanel')).toBeInTheDocument();
+    });
+  });
+
+  test('con sesión, "Seguridad" abre la configuración de la cuenta', async () => {
+    api.get.mockImplementation(url => (url === '/auth/me'
+      ? Promise.resolve({ data: { id: '1', nombre: 'Cliente Demo', email: 'c@x.cl', rol: 'CLIENTE', mfaActivo: false } })
+      : Promise.resolve({ data: [] })));
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText('MockClientePanel');
+    await user.click(screen.getByRole('button', { name: /seguridad de la cuenta/i }));
+    expect(await screen.findByRole('heading', { name: /seguridad de tu cuenta/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /activar verificación en dos pasos/i })).toBeInTheDocument();
+  });
+
+  test('al salir, la pantalla de Seguridad se cierra y no reaparece en la siguiente sesión', async () => {
+    const cliente = { id: '1', nombre: 'Cliente Demo', email: 'c@x.cl', rol: 'CLIENTE', mfaActivo: false };
+    api.get.mockImplementation(url => (url === '/auth/me' ? Promise.resolve({ data: cliente }) : Promise.resolve({ data: [] })));
+    api.post.mockImplementation(url => (url === '/auth/login'
+      ? Promise.resolve({ data: { token: 't', user: cliente } })
+      : Promise.resolve({ data: { ok: true } })));
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText('MockClientePanel');
+    await user.click(screen.getByRole('button', { name: /seguridad de la cuenta/i }));
+    expect(await screen.findByRole('heading', { name: /seguridad de tu cuenta/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /salir/i }));
+    await user.click(await screen.findByRole('button', { name: /acceso dueños/i }));
+    await user.type(screen.getByLabelText('Email'), 'c@x.cl');
+    await user.type(screen.getByLabelText('Contraseña'), 'password');
+    await user.click(screen.getByRole('button', { name: /iniciar sesión/i }));
+    expect(await screen.findByText('MockClientePanel')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /seguridad de tu cuenta/i })).not.toBeInTheDocument();
+  });
+
   test('si se agotan los intentos, el login dice eso y no "credenciales inválidas"', async () => {
     api.post.mockRejectedValueOnce(Object.assign(new Error('429'), { response: { status: 429, data: { error: 'Demasiados intentos. Intenta nuevamente en unos minutos.' } } }));
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});

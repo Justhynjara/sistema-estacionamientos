@@ -59,7 +59,7 @@ describe('admin: auditoría y control de acceso', () => {
     const crear = await request(app)
       .post('/api/admin/users')
       .set('Authorization', `Bearer ${tokenAdmin}`)
-      .send({ nombre: 'Creado Por Admin', email: nuevoUsuarioEmail, password: 'clave12345', rol: 'USUARIO' });
+      .send({ nombre: 'Creado Por Admin', email: nuevoUsuarioEmail, rol: 'USUARIO' });
     assert.equal(crear.status, 201);
     nuevoUsuarioId = crear.body.id;
 
@@ -143,7 +143,7 @@ describe('admin: auditoría y control de acceso', () => {
     const email = `a_borrar_${suffix}@demo.cl`;
     extraEmails.push(email);
     const crear = await request(app).post('/api/admin/users').set('Authorization', `Bearer ${tokenAdmin}`)
-      .send({ nombre: 'A Borrar', email, password: 'clave12345', rol: 'USUARIO' });
+      .send({ nombre: 'A Borrar', email, rol: 'USUARIO' });
     assert.equal(crear.status, 201);
 
     const del = await request(app).delete(`/api/admin/users/${crear.body.id}`).set('Authorization', `Bearer ${tokenAdmin}`);

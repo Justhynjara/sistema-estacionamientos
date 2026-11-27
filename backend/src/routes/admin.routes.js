@@ -5,7 +5,7 @@ import {validateBody,validateParams,validateQuery} from '../middleware/validate.
 import {createParking,updateCapacity,updatePricing,listParkingAdmin,updateOwner,updateHorario,updateTarifasHorario,deleteParking} from '../controllers/parking.controller.js';
 import {horarioSchema} from '../validation/horario.schema.js';
 import {tarifasHorarioSchema} from '../validation/tarifas.schema.js';
-import {listUsers,createUser,updateUserStatus,updateUserRole,deleteUser,listParams,updateParam,auditLog} from '../controllers/admin.controller.js';
+import {listUsers,createUser,reenviarInvitacion,restablecerMfa,updateUserStatus,updateUserRole,deleteUser,listParams,updateParam,auditLog} from '../controllers/admin.controller.js';
 import {createParkingSchema,updateCapacitySchema,updatePricingSchema,updateOwnerSchema} from '../validation/parking.schema.js';
 import {createUserSchema,updateUserStatusSchema,updateUserRoleSchema,updateParamSchema,paramClaveSchema,auditLogQuerySchema} from '../validation/admin.schema.js';
 import {idParamSchema} from '../validation/common.schema.js';
@@ -20,6 +20,8 @@ r.put('/parking/:id/tarifas-horario',validateParams(idParamSchema),validateBody(
 r.delete('/parking/:id',validateParams(idParamSchema),deleteParking);
 r.get('/users',listUsers);
 r.post('/users',validateBody(createUserSchema),createUser);
+r.post('/users/:id/invitacion',validateParams(idParamSchema),reenviarInvitacion);
+r.post('/users/:id/mfa/restablecer',validateParams(idParamSchema),restablecerMfa);
 r.patch('/users/:id/status',validateParams(idParamSchema),validateBody(updateUserStatusSchema),updateUserStatus);
 r.patch('/users/:id/role',validateParams(idParamSchema),validateBody(updateUserRoleSchema),updateUserRole);
 r.delete('/users/:id',validateParams(idParamSchema),deleteUser);

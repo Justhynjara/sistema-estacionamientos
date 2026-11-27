@@ -1,4 +1,7 @@
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
+import { enviarInvitacion } from '../services/invitacion.service.js';
+import { desactivarMfa } from '../services/mfa.service.js';
 import { pool } from '../config/database.js';
 import { registrarAuditoria, listAuditoria } from '../services/audit.service.js';
 
@@ -18,29 +21,46 @@ const REGLAS_PARAMETRO = {
 export async function listUsers(req, res) {
   const r = await pool.query(
     `SELECT id,nombre,email,rol,activo,created_at,
-            (bloqueado_hasta IS NOT NULL AND bloqueado_hasta > NOW()) AS bloqueado
+            (bloqueado_hasta IS NOT NULL AND bloqueado_hasta > NOW()) AS bloqueado,
+            debe_cambiar_password AS pendiente_activacion, mfa_activo
      FROM usuarios ORDER BY created_at DESC`
   );
   res.json(r.rows);
 }
 
 export async function createUser(req, res) {
-  const { nombre, email, password, rol } = req.body;
-  const hash = await bcrypt.hash(password, 10);
+  const { nombre, email, rol } = req.body;
+  // Nadie conoce esta clave (ni el admin): es aleatoria y descartable. La persona define la suya con
+  // el enlace de activación que le llega por correo. La marca debe_cambiar_password queda como
+  // segunda barrera y también indica que la cuenta sigue pendiente de activar.
+  const hash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+  let r;
   try {
-    // La clave la eligió el admin (es temporal): se obliga a la persona a cambiarla en su primer
-    // ingreso. Hasta entonces el backend la bloquea de todo (ver auth.middleware.js).
-    const r = await pool.query(
+    r = await pool.query(
       `INSERT INTO usuarios(nombre,email,password_hash,rol,debe_cambiar_password) VALUES($1,$2,$3,$4,TRUE)
        RETURNING id,nombre,email,rol,activo,created_at`,
       [nombre, email, hash, rol]
     );
-    await registrarAuditoria(req.user.id, 'usuario.crear', 'usuario', r.rows[0].id, { email, rol });
-    res.status(201).json(r.rows[0]);
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ error: 'Email ya registrado' });
     throw err;
   }
+  await registrarAuditoria(req.user.id, 'usuario.crear', 'usuario', r.rows[0].id, { email, rol });
+  const invitacion = await enviarInvitacion(r.rows[0]);
+  res.status(201).json({ ...r.rows[0], invitacion });
+}
+
+// Reenvía el enlace de activación (correo perdido, vencido o que falló al enviarse). Solo para
+// cuentas que aún no definieron su contraseña; el enlace anterior deja de valer.
+export async function reenviarInvitacion(req, res) {
+  const r = await pool.query('SELECT id,nombre,email,rol,activo,debe_cambiar_password FROM usuarios WHERE id=$1', [req.params.id]);
+  if (!r.rowCount) return res.status(404).json({ error: 'Usuario no encontrado' });
+  const u = r.rows[0];
+  if (!u.activo) return res.status(409).json({ error: 'La cuenta está desactivada. Actívala antes de reenviar la invitación.' });
+  if (!u.debe_cambiar_password) return res.status(409).json({ error: 'Esta cuenta ya fue activada. Si olvidó su contraseña, puede recuperarla desde el inicio de sesión.' });
+  const invitacion = await enviarInvitacion(u);
+  await registrarAuditoria(req.user.id, 'usuario.invitar', 'usuario', u.id, { email: u.email, invitacion });
+  res.json({ invitacion });
 }
 
 export async function updateUserStatus(req, res) {
@@ -125,4 +145,15 @@ export async function updateParam(req, res) {
 
 export async function auditLog(req, res) {
   res.json(await listAuditoria(req.query));
+}
+
+// Para quien perdió el teléfono y sus códigos de respaldo. El admin debe confirmar la identidad de la
+// persona por otro medio antes de hacerlo: queda registrado en la auditoría. La propia cuenta no se
+// restablece desde aquí (se desactiva con contraseña + código desde "Seguridad").
+export async function restablecerMfa(req, res) {
+  if (esMismo(req.params.id, req.user.id)) return res.status(400).json({ error: 'Tu propia verificación en dos pasos se desactiva desde "Seguridad", con tu contraseña y un código.' });
+  const u = await desactivarMfa(req.params.id);
+  if (!u) return res.status(404).json({ error: 'Usuario no encontrado' });
+  await registrarAuditoria(req.user.id, 'usuario.mfa_restablecer', 'usuario', u.id, { email: u.email });
+  res.json({ mensaje: 'Verificación en dos pasos restablecida' });
 }

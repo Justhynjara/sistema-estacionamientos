@@ -30,6 +30,11 @@ describe('cambio de contraseña obligatorio al primer ingreso', () => {
   });
 
   after(async () => {
+    // La auditoría primero: al borrar al admin, sus entradas quedarían sin autor y sin limpiar.
+    await pool.query(
+      `DELETE FROM audit_log WHERE usuario_id IN (SELECT id FROM usuarios WHERE email=ANY($1)) OR detalle->>'email'=ANY($1)`,
+      [[adminEmail, nuevoEmail, publicoEmail]]
+    );
     await pool.query('DELETE FROM usuarios WHERE email=ANY($1)', [[adminEmail, nuevoEmail, publicoEmail]]);
     await pool.end();
   });
@@ -38,9 +43,11 @@ describe('cambio de contraseña obligatorio al primer ingreso', () => {
     const crear = await request(app)
       .post('/api/admin/users')
       .set('Authorization', `Bearer ${tokenAdmin}`)
-      .send({ nombre: 'Creado PWC', email: nuevoEmail, password: CLAVE_TEMP, rol: 'CLIENTE' });
+      .send({ nombre: 'Creado PWC', email: nuevoEmail, rol: 'CLIENTE' });
     assert.equal(crear.status, 201);
     nuevoId = crear.body.id;
+    // Cuenta creada antes de las invitaciones, con una clave temporal que eligió el admin.
+    await pool.query('UPDATE usuarios SET password_hash=$1 WHERE id=$2', [await bcrypt.hash(CLAVE_TEMP, 4), nuevoId]);
 
     const r = await pool.query('SELECT debe_cambiar_password FROM usuarios WHERE id=$1', [nuevoId]);
     assert.equal(r.rows[0].debe_cambiar_password, true);

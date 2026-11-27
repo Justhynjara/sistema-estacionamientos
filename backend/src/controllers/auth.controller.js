@@ -7,6 +7,10 @@ import { sendMail } from '../utils/mailer.js';
 import { escapeHtml } from '../utils/html.js';
 import { setSessionCookie, clearSessionCookie } from '../utils/sessionCookie.js';
 import { versionPassword } from '../middleware/auth.middleware.js';
+import { registrarAuditoria } from '../services/audit.service.js';
+import { nuevoSecreto, pasoValido, consumirCodigo, activarMfa, desactivarMfa } from '../services/mfa.service.js';
+
+const MFA_TOKEN_TTL = '5m';
 
 const RESET_TOKEN_TTL_MIN = 30;
 const LOGIN_MAX_INTENTOS = 5;
@@ -27,6 +31,24 @@ function firmarSesion(u){
   return jwt.sign({id:u.id,email:u.email,rol:u.rol,pc:versionPassword(u)},env.jwtSecret,{expiresIn:'8h'});
 }
 
+// Suma un intento fallido de forma atómica (dos peticiones simultáneas no pueden leer el mismo
+// contador) y, al llegar al máximo, bloquea la cuenta por LOGIN_BLOQUEO_MIN minutos.
+async function registrarIntentoFallido(usuarioId){
+  await pool.query(
+    `UPDATE usuarios SET
+       intentos_fallidos=CASE WHEN intentos_fallidos+1>=$1 THEN 0 ELSE intentos_fallidos+1 END,
+       bloqueado_hasta=CASE WHEN intentos_fallidos+1>=$1 THEN NOW() + ($2 || ' minutes')::interval ELSE bloqueado_hasta END
+     WHERE id=$3`,
+    [LOGIN_MAX_INTENTOS,LOGIN_BLOQUEO_MIN,usuarioId]
+  );
+}
+
+function responderSesion(res,u,extra={}){
+  const token=firmarSesion(u);
+  setSessionCookie(res,token);
+  res.json({token,user:{id:u.id,nombre:u.nombre,email:u.email,rol:u.rol},debeCambiarPassword:u.debe_cambiar_password,...extra});
+}
+
 export async function login(req,res){
   const {email,password}=req.body;
   const r=await pool.query('SELECT * FROM usuarios WHERE email=$1 AND activo=true',[email]);
@@ -39,18 +61,17 @@ export async function login(req,res){
   // tiempo de respuesta no revele si el email está registrado.
   const passwordOk = await bcrypt.compare(password, u?.password_hash || HASH_SENUELO) && !!u;
   if(!u || !passwordOk){
-    if(u){
-      const intentos=u.intentos_fallidos+1;
-      if(intentos>=LOGIN_MAX_INTENTOS){
-        await pool.query(
-          `UPDATE usuarios SET intentos_fallidos=0, bloqueado_hasta=NOW() + ($1 || ' minutes')::interval WHERE id=$2`,
-          [LOGIN_BLOQUEO_MIN,u.id]
-        );
-      } else {
-        await pool.query('UPDATE usuarios SET intentos_fallidos=$1 WHERE id=$2',[intentos,u.id]);
-      }
-    }
+    if(u) await registrarIntentoFallido(u.id);
     return res.status(401).json({error:'Credenciales inválidas'});
+  }
+
+  // Segundo paso: con la contraseña correcta solo se entrega un token intermedio de 5 minutos, que
+  // no sirve como sesión (auth.middleware lo rechaza) y solo se canjea en /auth/mfa/verificar.
+  // El contador de intentos NO se reinicia aquí: se comparte con los códigos, y si acertar la clave
+  // lo reiniciara, alguien que la conoce podría probar códigos sin fin volviendo a iniciar sesión.
+  if(u.mfa_activo){
+    const mfaToken=jwt.sign({id:u.id,tipo:'mfa',pc:versionPassword(u)},env.jwtSecret,{expiresIn:MFA_TOKEN_TTL});
+    return res.json({mfaRequerido:true,mfaToken});
   }
 
   if(u.intentos_fallidos>0 || u.bloqueado_hasta)
@@ -70,10 +91,10 @@ export async function logout(req,res){
 }
 
 export async function me(req,res){
-  const r=await pool.query('SELECT id,nombre,email,rol,debe_cambiar_password FROM usuarios WHERE id=$1 AND activo=true',[req.user.id]);
+  const r=await pool.query('SELECT id,nombre,email,rol,debe_cambiar_password,mfa_activo FROM usuarios WHERE id=$1 AND activo=true',[req.user.id]);
   if(!r.rowCount) return res.status(401).json({error:'Sesión inválida'});
-  const {debe_cambiar_password,...u}=r.rows[0];
-  res.json({...u,debeCambiarPassword:debe_cambiar_password});
+  const {debe_cambiar_password,mfa_activo,...u}=r.rows[0];
+  res.json({...u,debeCambiarPassword:debe_cambiar_password,mfaActivo:mfa_activo});
 }
 
 // Registro público: siempre crea cuentas rol USUARIO (buscar/reservar).
@@ -137,7 +158,7 @@ export async function resetPassword(req,res){
     // También levanta un bloqueo por intentos fallidos (quien recupera la clave es el dueño del correo)
     // y cierra todas las sesiones abiertas con la clave anterior.
     await client.query(
-      'UPDATE usuarios SET password_hash=$1, password_cambiada_en=NOW(), intentos_fallidos=0, bloqueado_hasta=NULL WHERE id=$2',
+      'UPDATE usuarios SET password_hash=$1, password_cambiada_en=NOW(), debe_cambiar_password=FALSE, intentos_fallidos=0, bloqueado_hasta=NULL WHERE id=$2',
       [hash,reset.usuario_id]
     );
     await client.query('UPDATE password_resets SET used_at=NOW() WHERE id=$1',[reset.id]);
@@ -174,4 +195,63 @@ export async function changePassword(req,res){
   const token=firmarSesion(u.rows[0]);
   setSessionCookie(res,token);
   res.json({mensaje:'Contraseña actualizada correctamente',token});
+}
+
+// ---- Verificación en dos pasos (TOTP) ----
+
+// Segundo paso del login: canjea el token intermedio + un código de la app (o de respaldo) por la
+// sesión. Mismo mensaje en todos los fallos para no revelar cuál de las condiciones falló.
+export async function verificarMfa(req,res){
+  const fallo=()=>res.status(401).json({error:'Código incorrecto o vencido. Vuelve a iniciar sesión si el problema sigue.'});
+  let payload;
+  try { payload=jwt.verify(req.body.mfaToken,env.jwtSecret,{algorithms:['HS256']}); } catch { return fallo(); }
+  if(payload.tipo!=='mfa') return fallo();
+
+  const r=await pool.query('SELECT * FROM usuarios WHERE id=$1 AND activo=true',[payload.id]);
+  const u=r.rows[0];
+  // La contraseña pudo cambiar después de emitir el token intermedio: ese token ya no vale.
+  if(!u || !u.mfa_activo || versionPassword(u)!==(Number(payload.pc)||0)) return fallo();
+  if(u.bloqueado_hasta && new Date(u.bloqueado_hasta)>new Date()) return fallo();
+
+  const resultado=await consumirCodigo(u,req.body.codigo);
+  if(!resultado.ok){ await registrarIntentoFallido(u.id); return fallo(); }
+
+  await pool.query('UPDATE usuarios SET intentos_fallidos=0, bloqueado_hasta=NULL WHERE id=$1',[u.id]);
+  const extra=resultado.tipo==='respaldo' ? {codigosRespaldoRestantes:resultado.restantes} : {};
+  responderSesion(res,u,extra);
+}
+
+// Paso 1 de la activación: genera el secreto (queda pendiente) y devuelve el enlace para el QR.
+export async function configurarMfa(req,res){
+  const r=await pool.query('SELECT email,mfa_activo FROM usuarios WHERE id=$1',[req.user.id]);
+  if(r.rows[0].mfa_activo) return res.status(409).json({error:'La verificación en dos pasos ya está activa. Desactívala antes de configurar otra app.'});
+  const s=nuevoSecreto(r.rows[0].email);
+  await pool.query('UPDATE usuarios SET mfa_secreto_pendiente=$1 WHERE id=$2',[s.cifrado,req.user.id]);
+  res.json({secreto:s.base32,otpauth:s.otpauth});
+}
+
+// Paso 2: el usuario demuestra que su app genera códigos correctos; recién ahí se activa.
+export async function activarMfaCuenta(req,res){
+  const r=await pool.query('SELECT mfa_activo,mfa_secreto_pendiente FROM usuarios WHERE id=$1',[req.user.id]);
+  const u=r.rows[0];
+  if(u.mfa_activo) return res.status(409).json({error:'La verificación en dos pasos ya está activa.'});
+  if(!u.mfa_secreto_pendiente) return res.status(400).json({error:'Primero escanea el código QR.'});
+  const paso=pasoValido(u.mfa_secreto_pendiente,req.body.codigo);
+  if(paso===null) return res.status(400).json({error:'El código no coincide. Revisa que la hora del teléfono sea automática y escribe el código que aparece ahora.'});
+  const codigosRespaldo=await activarMfa(req.user.id,paso);
+  await registrarAuditoria(req.user.id,'usuario.mfa_activar','usuario',req.user.id,{email:req.user.email});
+  res.json({codigosRespaldo});
+}
+
+// Desactivar exige la contraseña y un código: una sesión abierta en un equipo ajeno no basta.
+export async function desactivarMfaCuenta(req,res){
+  const r=await pool.query('SELECT * FROM usuarios WHERE id=$1',[req.user.id]);
+  const u=r.rows[0];
+  if(!u.mfa_activo) return res.status(409).json({error:'La verificación en dos pasos no está activa.'});
+  if(!await bcrypt.compare(req.body.password,u.password_hash)) return res.status(400).json({error:'La contraseña no es correcta'});
+  const resultado=await consumirCodigo(u,req.body.codigo);
+  if(!resultado.ok) return res.status(400).json({error:'El código no es correcto'});
+  await desactivarMfa(u.id);
+  await registrarAuditoria(req.user.id,'usuario.mfa_desactivar','usuario',u.id,{email:u.email});
+  res.json({mensaje:'Verificación en dos pasos desactivada'});
 }

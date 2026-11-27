@@ -31,6 +31,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-Estacionados <no-reply@estacionamientos.local>}
+      MFA_SECRET_KEY: ${MFA_SECRET_KEY:-}
       WEBPAY_COMMERCE_CODE: ${WEBPAY_COMMERCE_CODE:-}
       WEBPAY_API_KEY: ${WEBPAY_API_KEY:-}
       WEBPAY_ENV: ${WEBPAY_ENV:-integration}

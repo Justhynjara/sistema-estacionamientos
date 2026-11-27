@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {api,guardarSesionNativa} from './services/api.js';
 import AdminPanel from './AdminPanel.jsx';
+import SeguridadCuenta from './SeguridadCuenta.jsx';
 import ClientePanel from './ClientePanel.jsx';
 import BuscarCercanos from './BuscarCercanos.jsx';
 import ChatBot from './ChatBot.jsx';
@@ -33,7 +34,7 @@ function iniciales(nombre=''){
   return nombre.trim().split(/\s+/).slice(0,2).map(p=>p[0]||'').join('').toUpperCase();
 }
 
-function Header({user,onSalir,onAcceso,onPostular,saludo}){
+function Header({user,onSalir,onAcceso,onPostular,onSeguridad,saludo}){
   return <header className="site-header">
     <a className="brand" href="/"><SignE/>Estacionados</a>
     {saludo && user && <span className="saludo"><span className="avatar" aria-hidden="true">{iniciales(user.nombre)}</span>Hola, {user.nombre}</span>}
@@ -41,6 +42,7 @@ function Header({user,onSalir,onAcceso,onPostular,saludo}){
       {user
         ? <>
             <span className="role-pill">{NOMBRE_ROL[user.rol]||user.rol}</span>
+            {onSeguridad && <button type="button" className="secondary small" onClick={onSeguridad} aria-label="Seguridad de la cuenta"><Icon name="shield" size={16}/><span className="opcional">Seguridad</span></button>}
             <button type="button" className="secondary small" onClick={onSalir}><Icon name="logout" size={16}/>Salir</button>
           </>
         : <>
@@ -78,23 +80,72 @@ function Login({onLogin,onCancel,onForgot}){
   const [loading,setLoading]=useState(false);
   const [mostrarClave,setMostrarClave]=useState(false);
   const [paso,setPaso]=useState(false);
+  // Segundo paso (verificación en dos pasos): token intermedio que entregó el login.
+  const [mfaToken,setMfaToken]=useState(null);
+  const [codigo,setCodigo]=useState('');
+  const [usarRespaldo,setUsarRespaldo]=useState(false);
+  const [errorCodigo,setErrorCodigo]=useState('');
+
+  async function entrar(data){
+    guardarSesionNativa(data.token);
+    // La barrera sube y el auto entra antes de abrir el panel (sin espera si se pidió menos movimiento).
+    setPaso(true);
+    const reducido=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    await new Promise(ok=>setTimeout(ok,reducido?0:650));
+    onLogin({...data.user,debeCambiarPassword:data.debeCambiarPassword});
+  }
+
   async function submit(e){
     e.preventDefault();
     setLoading(true);
     try{
       const r=await api.post('/auth/login',{email,password});
-      guardarSesionNativa(r.data.token);
-      // La barrera sube y el auto entra antes de abrir el panel (sin espera si se pidió menos movimiento).
-      setPaso(true);
-      const reducido=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-      await new Promise(ok=>setTimeout(ok,reducido?0:650));
-      onLogin({...r.data.user,debeCambiarPassword:r.data.debeCambiarPassword});
+      if(r.data.mfaRequerido){ setMfaToken(r.data.mfaToken); setPassword(''); return; }
+      await entrar(r.data);
     }
     catch(err){
       alert(err.response?.data?.error || (err.response ? 'Credenciales inválidas' : 'No pudimos conectar con el servidor. Revisa tu conexión e intenta de nuevo.'));
     }
     finally{setLoading(false)}
   }
+
+  async function verificar(e){
+    e.preventDefault();
+    setLoading(true); setErrorCodigo('');
+    try{
+      const r=await api.post('/auth/mfa/verificar',{mfaToken,codigo:codigo.trim()});
+      await entrar(r.data);
+    }catch(err){
+      setErrorCodigo(err.response?.data?.error || 'No pudimos verificar el código. Intenta de nuevo.');
+      setCodigo('');
+    }
+    finally{setLoading(false)}
+  }
+
+  if(mfaToken){
+    return <LoginShell paso={paso}>
+      <div className="login-head"><SignE size={40}/><h1>Verificación en dos pasos</h1></div>
+      <p className="lead">{usarRespaldo
+        ? 'Escribe uno de tus códigos de respaldo (formato XXXX-XXXX). Cada uno sirve una sola vez.'
+        : 'Abre tu app de autenticación y escribe el código de 6 dígitos que muestra para Estacionados.'}</p>
+      <form onSubmit={verificar}>
+        {errorCodigo && <p className="badge off" role="alert">{errorCodigo}</p>}
+        <label htmlFor="mfa-codigo">{usarRespaldo?'Código de respaldo':'Código de verificación'}</label>
+        <input id="mfa-codigo" className="mono" value={codigo} onChange={e=>setCodigo(e.target.value)} required autoFocus
+          {...(usarRespaldo
+            ? {autoComplete:'off',maxLength:12,autoCapitalize:'characters'}
+            : {inputMode:'numeric',autoComplete:'one-time-code',maxLength:7,pattern:'[0-9 ]{6,7}'})}/>
+        <button type="submit" className="entrar" disabled={loading}>{loading && <span className="spinner"/>}{loading?'Verificando...':'Verificar'}{!loading && <Icon name="arrowRight" size={18}/>}</button>
+      </form>
+      <div className="enlaces">
+        <button type="button" className="link-button" onClick={()=>{setUsarRespaldo(v=>!v);setCodigo('');setErrorCodigo('');}}>
+          {usarRespaldo?'Usar el código de la app':'Usar un código de respaldo'}
+        </button>
+        <button type="button" className="link-button" onClick={()=>{setMfaToken(null);setCodigo('');setErrorCodigo('');}}><Icon name="arrowLeft" size={16}/>Volver</button>
+      </div>
+    </LoginShell>;
+  }
+
   return <LoginShell paso={paso} mostrarClave={mostrarClave}>
     <div className="login-head"><SignE size={40}/><h1>Acceso Cliente / Administrador</h1></div>
     <p className="lead">Solo dueños de estacionamientos y administradores necesitan iniciar sesión. Para buscar o reservar un cupo no hace falta una cuenta.</p>
@@ -260,6 +311,10 @@ function App(){
  // sacar a la persona del sitio, y se puede volver a él.
  const [mostrarSolicitud,setMostrarSolicitud]=useState(()=>new URLSearchParams(window.location.search).has('postular'));
  const [sesionExpirada,setSesionExpirada]=useState(false);
+ const [verSeguridad,setVerSeguridad]=useState(false);
+ // La pantalla de seguridad es de la sesión: al salir (o expirar) se cierra, para que la próxima
+ // persona que entre en este equipo no la encuentre abierta.
+ useEffect(()=>{ if(!user) setVerSeguridad(false); },[user]);
  const reservaCfg=useReservaConfig();
  function abrirSolicitud(){
    const url=new URL(window.location.href); url.search='?postular';
@@ -467,13 +522,14 @@ function App(){
 
  // Paneles con sesión: barra flotante con saludo, titular sobre el azul de la marca y tarjetas de vidrio.
  return <div className="vidrio">
-   <Header user={user} onSalir={salir} saludo/>
+   <Header user={user} onSalir={salir} onSeguridad={()=>setVerSeguridad(v=>!v)} saludo/>
    <PagoBanner estado={pago?.estado} monto={pago?.monto} orden={pago?.orden} onClose={()=>setPago(null)}/>
    <main className="container">
      <div className="vidrio-cabeza">
        <h1>{TITULO_PANEL[user.rol]||'Panel'}</h1>
        {BAJADA_PANEL[user.rol] && <p>{BAJADA_PANEL[user.rol]}</p>}
      </div>
+     {verSeguridad && <SeguridadCuenta onCerrar={()=>setVerSeguridad(false)}/>}
      {user.rol==='ADMIN'
        ? <AdminPanel user={user}/>
        : user.rol==='CLIENTE'

@@ -20,6 +20,9 @@ export async function auth(req,res,next){
   try {
     payload=jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] });
   } catch { return res.status(401).json({error:'Token inválido'}); }
+  // Solo los tokens de sesión (sin "tipo") abren la API: el token intermedio de la verificación en
+  // dos pasos se emite antes del código y únicamente se canjea en /auth/mfa/verificar.
+  if(payload.tipo) return res.status(401).json({error:'Token inválido'});
 
   const r=await pool.query('SELECT id,email,rol,debe_cambiar_password,password_cambiada_en FROM usuarios WHERE id=$1 AND activo=true',[payload.id]);
   if(!r.rowCount) return res.status(401).json({error:'Sesión inválida'});

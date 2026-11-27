@@ -184,16 +184,26 @@ function ParkingTab({ parking, reloadParking, users }) {
 }
 
 function CrearUsuarioForm({ reloadUsers }) {
-  const initialForm = { nombre: '', email: '', password: '', rol: 'USUARIO' };
+  const initialForm = { nombre: '', email: '', rol: 'USUARIO' };
   const [form, setForm] = useState(initialForm);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [aviso, setAviso] = useState('');
 
+  // El admin no define contraseñas: el sistema envía a la persona un enlace para que elija la suya.
   async function crear(e) {
     e.preventDefault();
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setAviso('');
     try {
-      await api.post('/admin/users', form);
+      const r = await api.post('/admin/users', form);
+      const email = r.data?.email || form.email;
+      if (r.data?.invitacion === 'fallida') {
+        setError(`Usuario creado, pero no se pudo enviar el correo a ${email}. Usa "Reenviar invitación" en la lista.`);
+      } else if (r.data?.invitacion === 'simulada') {
+        setAviso(`Usuario creado. El correo no está configurado en este servidor: el enlace de activación quedó en el log del backend.`);
+      } else {
+        setAviso(`Usuario creado. Enviamos un enlace de activación a ${email} para que defina su contraseña.`);
+      }
       setForm(initialForm);
       reloadUsers();
     } catch (err) { setError(err.response?.data?.error || 'Error al crear usuario'); }
@@ -203,11 +213,12 @@ function CrearUsuarioForm({ reloadUsers }) {
   return (
     <div className="card">
       <h3>Crear usuario</h3>
-      {error && <p className="badge off">{error}</p>}
+      <p className="muted small" style={{ marginTop: 0 }}>La persona recibe por correo un enlace para activar su cuenta y elegir su contraseña.</p>
+      {error && <p className="badge off" role="alert">{error}</p>}
+      {aviso && <p className="badge ok" role="status">{aviso}</p>}
       <form onSubmit={crear} className="row-form">
         <input placeholder="Nombre" aria-label="Nombre" value={form.nombre} onChange={e => setForm({ ...form, nombre: e.target.value })} required />
         <input type="email" placeholder="Email" aria-label="Email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} required />
-        <input type="password" placeholder="Contraseña (mín. 8 caracteres)" aria-label="Contraseña" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} required minLength={8} />
         <select value={form.rol} onChange={e => setForm({ ...form, rol: e.target.value })} aria-label="Rol del nuevo usuario">
           <option value="USUARIO">USUARIO</option>
           <option value="CLIENTE">CLIENTE</option>
@@ -224,6 +235,7 @@ function UsersTab({ users, reloadUsers, currentUserId }) {
   const [q, setQ] = useState('');
   const [rolFiltro, setRolFiltro] = useState('TODOS');
   const [estadoFiltro, setEstadoFiltro] = useState('TODOS');
+  const [reenvios, setReenvios] = useState({});
 
   // El listado se carga entero (cientos de filas cargan sin problema), así que el filtro es local
   // e instantáneo. Si algún día crece a muchos miles, conviene pasar a paginación en el servidor.
@@ -249,6 +261,22 @@ function UsersTab({ users, reloadUsers, currentUserId }) {
       await api.patch(`/admin/users/${u.id}/role`, { rol });
       reloadUsers();
     } catch (err) { alert(err.response?.data?.error || 'Error al cambiar rol'); }
+  }
+  async function restablecerMfa(u) {
+    if (!confirm(`¿Restablecer la verificación en dos pasos de ${u.nombre} (${u.email})?\n\nHazlo solo si confirmaste su identidad por otro medio: podrá entrar solo con su contraseña hasta que la vuelva a activar.`)) return;
+    try {
+      await api.post(`/admin/users/${u.id}/mfa/restablecer`);
+      reloadUsers();
+    } catch (err) { alert(err.response?.data?.error || 'No se pudo restablecer'); }
+  }
+  async function reenviar(u) {
+    setReenvios(r => ({ ...r, [u.id]: 'enviando' }));
+    try {
+      const r = await api.post(`/admin/users/${u.id}/invitacion`);
+      setReenvios(s => ({ ...s, [u.id]: r.data?.invitacion === 'fallida' ? 'No se pudo enviar el correo' : 'Invitación reenviada' }));
+    } catch (err) {
+      setReenvios(s => ({ ...s, [u.id]: err.response?.data?.error || 'No se pudo reenviar' }));
+    }
   }
   async function eliminar(u) {
     if (!confirm(`¿Eliminar a ${u.nombre} (${u.email})? Esta acción no se puede deshacer.`)) return;
@@ -298,10 +326,23 @@ function UsersTab({ users, reloadUsers, currentUserId }) {
               <td>
                 <span className={'badge ' + (u.activo ? 'ok' : 'off')}>{u.activo ? 'Activo' : 'Inactivo'}</span>
                 {u.bloqueado && <span className="badge warn" title="Bloqueado por intentos fallidos. Desactívalo y vuelve a activarlo para desbloquearlo.">Bloqueado</span>}
+                {u.pendiente_activacion && <span className="badge warn" title="Aún no define su contraseña con el enlace del correo de invitación.">Sin activar</span>}
+                {u.mfa_activo && <span className="badge ok" title="Tiene activa la verificación en dos pasos">2 pasos</span>}
+                {reenvios[u.id] && reenvios[u.id] !== 'enviando' && <p className="muted small" role="status">{reenvios[u.id]}</p>}
               </td>
               <td className="acciones">
                 <div className="row-form">
                   <button type="button" className="secondary small" disabled={u.id === currentUserId} onClick={() => toggleActivo(u)}>{u.activo ? 'Desactivar' : 'Activar'}</button>
+                  {u.mfa_activo && u.id !== currentUserId && (
+                    <button type="button" className="secondary small" onClick={() => restablecerMfa(u)} style={{ marginLeft: 12 }}>
+                      <Icon name="shield" size={16} />Restablecer 2 pasos
+                    </button>
+                  )}
+                  {u.pendiente_activacion && u.activo && (
+                    <button type="button" className="secondary small" disabled={reenvios[u.id] === 'enviando'} onClick={() => reenviar(u)} style={{ marginLeft: 12 }}>
+                      <Icon name="mail" size={16} />Reenviar invitación
+                    </button>
+                  )}
                   <button type="button" className="danger small" disabled={u.id === currentUserId} onClick={() => eliminar(u)} aria-label={`Eliminar a ${u.nombre}`} style={{ marginLeft: 12 }}><Icon name="trash" size={16} />Eliminar</button>
                 </div>
               </td>

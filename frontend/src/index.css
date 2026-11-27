@@ -1094,3 +1094,11 @@ body:has(.cookie-notice){padding-bottom:var(--aviso-cookies, 0px)}
 .patente-visor video{display:block;width:100%;height:auto}
 .patente-recuadro{position:absolute;left:10%;width:80%;aspect-ratio:3.4;top:50%;transform:translateY(-50%);border:3px solid #fff;border-radius:6px;box-shadow:0 0 0 9999px rgba(14,23,38,.45);pointer-events:none}
 .patente-leida{margin-top:6px}
+
+/* Seguridad de la cuenta (verificación en dos pasos). La clave manual y los códigos de respaldo van
+   en monoespaciada y agrupados, como en GitHub: se copian a mano sin confundir caracteres. */
+.seguridad-cuenta{display:grid;gap:12px}
+.seguridad-cuenta .qr{justify-self:start}
+.mfa-pasos{margin:0;padding-left:20px}
+.mfa-clave{font-size:15px;letter-spacing:.08em;background:var(--panel-alt);border:1px solid var(--rule);border-radius:6px;padding:8px 12px;justify-self:start;user-select:all;overflow-wrap:anywhere}
+.mfa-respaldo{list-style:none;margin:0;padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 16px;background:var(--panel-alt);border:1px solid var(--rule);border-radius:6px;font-size:15px;letter-spacing:.06em}

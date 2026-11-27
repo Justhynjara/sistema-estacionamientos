@@ -13,6 +13,8 @@ export const env = {
   port: Number(process.env.PORT || 3000),
   databaseUrl: process.env.DATABASE_URL,
   jwtSecret: process.env.JWT_SECRET || 'dev_secret',
+  // Clave para cifrar los secretos de la verificación en dos pasos (opcional; ver utils/cifrado.js).
+  mfaSecretKey: process.env.MFA_SECRET_KEY || '',
   clientUrls: process.env.CLIENT_URL
     ? process.env.CLIENT_URL.split(',').map(s => s.trim())
     : defaultClientUrls,
