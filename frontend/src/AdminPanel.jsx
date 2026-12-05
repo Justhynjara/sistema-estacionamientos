@@ -4,6 +4,7 @@ import Pagination, { usePagination } from './Pagination.jsx';
 import LocationPicker from './LocationPicker.jsx';
 import SolicitudesTab from './SolicitudesTab.jsx';
 import AuditLogTab from './AuditLogTab.jsx';
+import EnVivoTab from './EnVivoTab.jsx';
 import Tarifa from './Tarifa.jsx';
 import Icon from './Icon.jsx';
 import TabsBase from './Tabs.jsx';
@@ -13,7 +14,7 @@ import HorarioEditor from './HorarioEditor.jsx';
 import TarifasHorarioEditor from './TarifasHorarioEditor.jsx';
 import { resumenHorario } from './utils/horario.js';
 
-const TABS = [['usuarios', 'Usuarios', 'users'], ['parking', 'Estacionamientos', 'building'], ['solicitudes', 'Solicitudes', 'clipboard'], ['parametros', 'Parámetros', 'sliders'], ['auditoria', 'Auditoría', 'history']];
+const TABS = [['usuarios', 'Usuarios', 'users'], ['parking', 'Estacionamientos', 'building'], ['solicitudes', 'Solicitudes', 'clipboard'], ['parametros', 'Parámetros', 'sliders'], ['auditoria', 'Auditoría', 'history'], ['envivo', 'En vivo', 'pulse']];
 function Tabs({ tab, setTab }) {
   return <TabsBase tabs={TABS} tab={tab} setTab={setTab} label="Secciones de administración" />;
 }
@@ -405,6 +406,7 @@ export default function AdminPanel({ user }) {
       {tab === 'solicitudes' && <SolicitudesTab />}
       {tab === 'parametros' && <ParamsTab params={params} reloadParams={reloadParams} />}
       {tab === 'auditoria' && <AuditLogTab />}
+      {tab === 'envivo' && <EnVivoTab />}
     </div>
   );
 }

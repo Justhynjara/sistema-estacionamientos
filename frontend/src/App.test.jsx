@@ -14,6 +14,10 @@ vi.mock('./SoportePanel.jsx', () => ({ default: () => <div>MockSoportePanel</div
 // deja en globalThis.__qrLeido.
 vi.mock('./QRScanner.jsx', () => ({ default: ({ onResult }) => <button type="button" onClick={() => onResult(globalThis.__qrLeido)}>SimularLectura</button> }));
 
+// Socket compartido (conectados en vivo): se reemplaza por uno falso que registra lo emitido.
+const socketFalso = { emit: vi.fn(), on: vi.fn(), off: vi.fn() };
+vi.mock('./services/socket.js', () => ({ obtenerSocket: () => socketFalso }));
+
 vi.mock('./services/api.js', () => ({
   api: { get: vi.fn(), post: vi.fn() },
   guardarSesionNativa: vi.fn()
@@ -149,6 +153,21 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: /iniciar sesión/i }));
     expect(await screen.findByText('MockClientePanel')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /seguridad de tu cuenta/i })).not.toBeInTheDocument();
+  });
+
+  test('la web informa su sección para el contador de conectados', async () => {
+    render(<App />);
+    await screen.findByText('MockBuscarCercanos');
+    expect(socketFalso.emit).toHaveBeenLastCalledWith('presencia', 'busqueda');
+  });
+
+  test('con sesión de administración, informa la sección "admin"', async () => {
+    api.get.mockImplementation(url => (url === '/auth/me'
+      ? Promise.resolve({ data: { id: '9', nombre: 'Admin', email: 'a@x.cl', rol: 'ADMIN' } })
+      : Promise.resolve({ data: [] })));
+    render(<App />);
+    await screen.findByText('MockAdminPanel');
+    expect(socketFalso.emit).toHaveBeenLastCalledWith('presencia', 'admin');
   });
 
   test('si se agotan los intentos, el login dice eso y no "credenciales inválidas"', async () => {

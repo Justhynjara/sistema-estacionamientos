@@ -5,7 +5,7 @@ import {validateBody,validateParams,validateQuery} from '../middleware/validate.
 import {createParking,updateCapacity,updatePricing,listParkingAdmin,updateOwner,updateHorario,updateTarifasHorario,deleteParking} from '../controllers/parking.controller.js';
 import {horarioSchema} from '../validation/horario.schema.js';
 import {tarifasHorarioSchema} from '../validation/tarifas.schema.js';
-import {listUsers,createUser,reenviarInvitacion,restablecerMfa,updateUserStatus,updateUserRole,deleteUser,listParams,updateParam,auditLog} from '../controllers/admin.controller.js';
+import {listUsers,createUser,reenviarInvitacion,restablecerMfa,verPresencia,reiniciarMaximoPresencia,updateUserStatus,updateUserRole,deleteUser,listParams,updateParam,auditLog} from '../controllers/admin.controller.js';
 import {createParkingSchema,updateCapacitySchema,updatePricingSchema,updateOwnerSchema} from '../validation/parking.schema.js';
 import {createUserSchema,updateUserStatusSchema,updateUserRoleSchema,updateParamSchema,paramClaveSchema,auditLogQuerySchema} from '../validation/admin.schema.js';
 import {idParamSchema} from '../validation/common.schema.js';
@@ -27,5 +27,7 @@ r.patch('/users/:id/role',validateParams(idParamSchema),validateBody(updateUserR
 r.delete('/users/:id',validateParams(idParamSchema),deleteUser);
 r.get('/params',listParams);
 r.put('/params/:clave',validateParams(paramClaveSchema),validateBody(updateParamSchema),updateParam);
+r.get('/presencia',verPresencia);
+r.post('/presencia/reiniciar-maximo',reiniciarMaximoPresencia);
 r.get('/audit-log',validateQuery(auditLogQuerySchema),auditLog);
 export default r;

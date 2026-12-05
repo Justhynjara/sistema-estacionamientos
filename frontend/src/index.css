@@ -1102,3 +1102,25 @@ body:has(.cookie-notice){padding-bottom:var(--aviso-cookies, 0px)}
 .mfa-pasos{margin:0;padding-left:20px}
 .mfa-clave{font-size:15px;letter-spacing:.08em;background:var(--panel-alt);border:1px solid var(--rule);border-radius:6px;padding:8px 12px;justify-self:start;user-select:all;overflow-wrap:anywhere}
 .mfa-respaldo{list-style:none;margin:0;padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 16px;background:var(--panel-alt);border:1px solid var(--rule);border-radius:6px;font-size:15px;letter-spacing:.06em}
+
+/* Panel "En vivo": conectados ahora, máximo, gráfico de 30 min y desglose por sección. Pensado
+   también para el proyector: cifras grandes y tabulares, sin animaciones que distraigan. */
+.envivo{display:grid;gap:12px}
+.envivo-punto{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--free);margin-right:6px;vertical-align:1px;animation:envivo-latido 1.6s ease-in-out infinite}
+@keyframes envivo-latido{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.envivo-punto{animation:none}}
+.envivo-cifras{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.envivo-cifra{display:grid;gap:2px;background:var(--panel-alt);border:1px solid var(--rule-soft);border-radius:8px;padding:14px 16px}
+.envivo-cifra .etiqueta{font-size:13px;color:var(--muted)}
+.envivo-cifra .valor{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
+.envivo-cifra.principal .valor{font-size:clamp(40px,7vw,64px);color:var(--route)}
+.envivo-subtitulo{margin:4px 0 0}
+.envivo-grafico{width:100%;height:120px;display:block}
+.envivo-grafico .area{fill:var(--route-tint)}
+.envivo-grafico .linea{fill:none;stroke:var(--route);stroke-width:2.5;vector-effect:non-scaling-stroke}
+.envivo-eje{display:flex;justify-content:space-between;margin-top:-6px}
+.envivo-secciones{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.envivo-secciones li{display:grid;grid-template-columns:minmax(110px,150px) minmax(0,1fr) 52px;align-items:center;gap:10px;font-size:14px}
+.envivo-secciones .barra{height:8px;border-radius:4px;background:var(--rule-soft);overflow:hidden}
+.envivo-secciones .barra span{display:block;height:100%;background:var(--route);transition:width .5s}
+.envivo-secciones .mono{text-align:right;font-variant-numeric:tabular-nums}

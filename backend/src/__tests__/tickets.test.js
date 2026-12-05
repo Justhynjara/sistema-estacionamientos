@@ -95,6 +95,37 @@ describe('tickets: propiedad y flujo', () => {
     assert.equal(creados.rows[0].n, 0);
   });
 
+  // Regresión (encontrada con la prueba de carga de la demo): closeTicket tenía una conexión tomada
+  // en su transacción y pedía otra al pool para calcular el monto. Con 10 cobros simultáneos (el
+  // tamaño del pool) todas quedaban esperando una conexión libre que nunca llegaba: la API se colgaba.
+  test('muchos cobros simultáneos terminan todos (sin bloquear el pool de conexiones)', async () => {
+    const N = 25;
+    const p = await pool.query(
+      `INSERT INTO estacionamientos(cliente_id,nombre,direccion,latitud,longitud,precio_minuto,tarifa_minima,cupo_maximo,cupos_disponibles)
+       SELECT cliente_id,'Test Concurrencia','Calle C',-33.45,-70.66,20,500,$2,$2 FROM estacionamientos WHERE id=$1 RETURNING id`,
+      [parkingA, N]
+    );
+    const recinto = p.rows[0].id;
+    try {
+      const codigos = [];
+      for (let i = 0; i < N; i++) {
+        const t = await request(app).post('/api/tickets').set('Authorization', `Bearer ${tokenA}`)
+          .send({ estacionamiento_id: recinto, patente: `CC${String(1000 + i)}` });
+        codigos.push(t.body.codigo_qr);
+      }
+      const cobros = Promise.all(codigos.map(c => request(app).post('/api/tickets/close')
+        .set('Authorization', `Bearer ${tokenA}`).send({ codigo_qr: c, metodo_pago: 'EFECTIVO' })));
+      const limite = new Promise((_, rej) => setTimeout(() => rej(new Error('los cobros quedaron colgados')), 15000));
+      const res = await Promise.race([cobros, limite]);
+      assert.ok(res.every(r => r.status === 200), res.map(r => r.status).join(','));
+      const cupos = await pool.query('SELECT cupos_disponibles FROM estacionamientos WHERE id=$1', [recinto]);
+      assert.equal(cupos.rows[0].cupos_disponibles, N);
+    } finally {
+      await pool.query('DELETE FROM tickets WHERE estacionamiento_id=$1', [recinto]);
+      await pool.query('DELETE FROM estacionamientos WHERE id=$1', [recinto]);
+    }
+  });
+
   test('el dueño de otro estacionamiento no puede validar una reserva ajena', async () => {
     const reserva = await request(app)
       .post('/api/tickets/reserve')

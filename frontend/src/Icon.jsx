@@ -35,6 +35,7 @@ const PATHS = {
   clipboard: <><path d="M9 4h6v3H9z" /><path d="M9 5.5H6v15h12v-15h-3M9 12h6M9 16h4" /></>,
   history: <><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5" /><path d="M4 4v4.5h4.5M12 8v4.5l3 1.8" /></>,
   trash: <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5" />,
+  pulse: <path d="M3 12h4l2.5-6 4 12 2.5-6H21" />,
   refresh: <><path d="M19.5 12a7.5 7.5 0 0 1-13.2 4.9M4.5 12a7.5 7.5 0 0 1 13.2-4.9" /><path d="M18 3.5v4h-4M6 20.5v-4h4" /></>,
   chat: <path d="M4.5 5.5h15v10h-8.5l-4.5 4v-4h-2z" />,
   card: <><rect x="3" y="6" width="18" height="12" rx="1.5" /><path d="M3 10h18M6.5 14.5h4" /></>,

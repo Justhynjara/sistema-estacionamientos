@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { io } from 'socket.io-client';
-import { api, API_ORIGIN } from './services/api.js';
+import { api } from './services/api.js';
+import { obtenerSocket } from './services/socket.js';
 import QRCodeCanvas from './QRCode.jsx';
 import AddressAutocomplete from './AddressAutocomplete.jsx';
 import { geocode } from './utils/geo.js';
@@ -21,7 +21,6 @@ import { useReservaConfig } from './utils/reservaConfig.js';
 import { CONTACTO_LEGAL } from './legal/contenido.js';
 import { FILTROS_INICIALES, HORAS_ESTADIA, aplicarFiltros } from './utils/filtros.js';
 
-const SOCKET_URL = API_ORIGIN;
 // Con destino se buscan estacionamientos para dejar el auto y caminar: radio corto. Sin destino
 // (el conductor solo quiere estacionar cerca de donde está) se amplía a 15 km a la redonda.
 const RADIO_DESTINO_KM = 5;
@@ -253,15 +252,22 @@ export default function BuscarCercanos({ reservaCodigoInicial, reservaRecienPaga
     }
   }
 
+  // Usa la conexión compartida de toda la web (también cuenta para "En vivo"): al salir de la
+  // búsqueda deja de escuchar y abandona las salas de cupos, pero no corta la conexión.
   useEffect(() => {
-    const socket = io(SOCKET_URL);
-    socket.on('cuposActualizados', data => {
+    const socket = obtenerSocket();
+    const onCupos = data => {
       setParkings(prev => prev.map(x => x.id === data.estacionamiento_id
         ? { ...x, cupos_disponibles: data.cupos_disponibles, cupo_maximo: data.cupo_maximo }
         : x));
-    });
+    };
+    socket.on('cuposActualizados', onCupos);
     socketRef.current = socket;
-    return () => socket.disconnect();
+    return () => {
+      socket.off('cuposActualizados', onCupos);
+      joinedRoomsRef.current.forEach(id => socket.emit('leaveParking', id));
+      joinedRoomsRef.current = new Set();
+    };
   }, []);
 
   function subscribeCupos(list) {

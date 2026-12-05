@@ -2,7 +2,14 @@ import nodemailer from 'nodemailer';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 
-const transporter = env.smtp.host
+// Mientras corren las pruebas (node --test define NODE_TEST_CONTEXT) nunca se usa un servidor real,
+// aunque el .env de desarrollo tenga uno configurado: una prueba no debe mandar correos ni
+// autenticarse con las credenciales de la cuenta de correo.
+export function usaSmtpReal() {
+  return Boolean(env.smtp.host) && !process.env.NODE_TEST_CONTEXT;
+}
+
+const transporter = usaSmtpReal()
   ? nodemailer.createTransport({
       host: env.smtp.host,
       port: env.smtp.port,

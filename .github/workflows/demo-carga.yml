@@ -1,0 +1,81 @@
+name: "Demo: prueba de carga en vivo"
+
+# Se lanza a mano el día de la presentación: Actions → "Demo: prueba de carga en vivo" → Run workflow.
+# Genera visitantes (y autos con patentes, si se marca) contra el AMBIENTE DEMO. El script se niega a
+# apuntar a la API de producción. Para detenerla antes de tiempo: "Cancel workflow" (al cancelar,
+# cobra los tickets que dejó abiertos).
+on:
+  workflow_dispatch:
+    inputs:
+      visitantes:
+        description: "Visitantes conectados al mismo tiempo (1–1000)"
+        type: number
+        default: 300
+        required: true
+      minutos:
+        description: "Duración en minutos (1–120)"
+        type: number
+        default: 30
+        required: true
+      autos:
+        description: "Simular autos entrando y saliendo (tickets con patentes)"
+        type: boolean
+        default: true
+      api:
+        description: "URL de la API demo"
+        type: string
+        default: "https://estacionamientos-api-demo.onrender.com"
+        required: true
+
+permissions:
+  contents: read
+
+# Una sola prueba a la vez: lanzar dos por error duplicaría la carga.
+concurrency:
+  group: demo-carga
+  cancel-in-progress: false
+
+jobs:
+  carga:
+    name: Prueba de carga
+    runs-on: ubuntu-latest
+    timeout-minutes: 135
+    env:
+      # Los valores del formulario se pasan como variables de entorno, nunca interpolados en el
+      # comando: así un texto malicioso en "api" no puede inyectar instrucciones en la shell.
+      VISITANTES: ${{ inputs.visitantes }}
+      MINUTOS: ${{ inputs.minutos }}
+      AUTOS: ${{ inputs.autos }}
+      API_DEMO: ${{ inputs.api }}
+      DEMO_SEMILLA: ${{ secrets.DEMO_SEMILLA }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+
+      - name: Validar parámetros
+        run: |
+          [[ "$VISITANTES" =~ ^[0-9]+$ ]] && (( VISITANTES >= 1 && VISITANTES <= 1000 )) || { echo "::error::visitantes debe estar entre 1 y 1000"; exit 1; }
+          [[ "$MINUTOS" =~ ^[0-9]+$ ]] && (( MINUTOS >= 1 && MINUTOS <= 120 )) || { echo "::error::minutos debe estar entre 1 y 120"; exit 1; }
+          [[ "$API_DEMO" =~ ^https://[a-z0-9.-]+\.onrender\.com$ ]] || { echo "::error::api debe ser una URL https de onrender.com"; exit 1; }
+          if [[ "$AUTOS" == "true" && -z "$DEMO_SEMILLA" ]]; then echo "::error::Falta el secreto DEMO_SEMILLA (Settings → Secrets and variables → Actions)"; exit 1; fi
+
+      - name: Instalar dependencias del backend
+        working-directory: backend
+        run: npm ci
+
+      # Render (plan gratis) duerme los servicios sin uso: se despierta la API antes de empezar.
+      - name: Despertar la API demo
+        run: |
+          for i in $(seq 1 36); do
+            if curl -fsS --max-time 10 "$API_DEMO/health" > /dev/null; then echo "API lista"; exit 0; fi
+            echo "Esperando a que la API despierte ($i/36)…"; sleep 5
+          done
+          echo "::error::La API demo no respondió en 3 minutos"; exit 1
+
+      - name: Simular
+        working-directory: backend
+        run: |
+          ARGS=(--api "$API_DEMO" --visitantes "$VISITANTES" --minutos "$MINUTOS")
+          [[ "$AUTOS" == "true" ]] && ARGS+=(--autos)
+          node scripts/demo/simular.mjs "${ARGS[@]}"

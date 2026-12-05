@@ -128,13 +128,19 @@ export async function forgotPassword(req,res){
   );
 
   const link=`${env.frontendUrl}/?reset=${token}`;
-  await sendMail({
+  // Si el correo falla, la respuesta debe ser la misma que para un email inexistente: un 500 solo
+  // para los correos registrados delataría quién tiene cuenta. El error queda en el log.
+  try {
+    await sendMail({
     to: email,
     subject: 'Recupera tu contraseña — Estacionados',
     // El nombre lo escribió la propia persona al registrarse: sin escapar, algo como
     // `<a href="http://evil">click</a>` se renderizaría como un enlace real en su propio correo.
     html: `<p>Hola ${escapeHtml(usuario.nombre)},</p><p>Haz clic en el siguiente enlace para definir una nueva contraseña (válido por ${RESET_TOKEN_TTL_MIN} minutos):</p><p><a href="${link}">${link}</a></p><p>Si no solicitaste esto, ignora este correo.</p>`
-  });
+    });
+  } catch (err) {
+    req.log?.error({ err, usuarioId: usuario.id }, 'No se pudo enviar el correo de recuperación');
+  }
 
   res.json(respuestaGenerica);
 }

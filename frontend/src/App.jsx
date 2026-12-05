@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {api,guardarSesionNativa} from './services/api.js';
 import AdminPanel from './AdminPanel.jsx';
 import SeguridadCuenta from './SeguridadCuenta.jsx';
+import { seccionActual, usePresencia } from './utils/presencia.js';
 import ClientePanel from './ClientePanel.jsx';
 import BuscarCercanos from './BuscarCercanos.jsx';
 import ChatBot from './ChatBot.jsx';
@@ -418,6 +419,10 @@ function App(){
  },[]);
 
  const abrirLogin=()=>{setShowLogin(true);setAuthView('login');};
+
+ // Contador de conectados del panel "En vivo": solo la sección en que está esta pestaña.
+ const vista=legalPage?'legal':mostrarSolicitud?'postular':resetToken?'reset':(showLogin&&!user)?'login':null;
+ usePresencia(seccionActual({user,ticketCodigo,vista}));
 
  if(checkingSession) return (
   <div className="login-shell acceso precarga" role="status" aria-live="polite">

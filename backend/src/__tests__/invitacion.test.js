@@ -6,7 +6,7 @@ import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { app } from '../app.js';
 import { pool } from '../config/database.js';
-import { transporteCorreo, datosParaLog } from '../utils/mailer.js';
+import { transporteCorreo, datosParaLog, usaSmtpReal } from '../utils/mailer.js';
 
 const PREFIJO = `invitacion_${Date.now()}`;
 const adminEmail = `${PREFIJO}_admin@demo.cl`;
@@ -126,6 +126,18 @@ describe('alta de usuarios por invitación', () => {
     assert.match(correos[0].html, /&lt;img/);
   });
 
+  // Regresión: si el servidor de correo fallaba, "olvidé mi contraseña" respondía 500 solo para los
+  // correos registrados (200 para los demás), lo que permitía averiguar quién tiene cuenta.
+  test('si el correo falla, recuperar contraseña responde igual que para un email inexistente', async () => {
+    const email = nuevoEmail();
+    await pool.query(`INSERT INTO usuarios(nombre,email,password_hash,rol) VALUES('Rec',$1,'x','USUARIO')`, [email]);
+    mock.method(transporteCorreo, 'enviar', async () => { throw new Error('SMTP caído'); });
+    const existe = await request(app).post('/api/auth/forgot-password').send({ email });
+    const noExiste = await request(app).post('/api/auth/forgot-password').send({ email: `${PREFIJO}_nadie@demo.cl` });
+    assert.equal(existe.status, 200);
+    assert.deepEqual(existe.body, noExiste.body);
+  });
+
   test('el listado indica qué cuentas están pendientes de activar', async () => {
     capturarCorreos();
     const email = nuevoEmail();
@@ -136,6 +148,13 @@ describe('alta de usuarios por invitación', () => {
 });
 
 describe('correo simulado (sin servidor SMTP)', () => {
+  // Regresión: las pruebas corridas con un .env de desarrollo que tenía SMTP real intentaron
+  // autenticarse en Gmail. Mientras corre node --test, el envío siempre queda simulado.
+  test('durante las pruebas nunca se usa un servidor SMTP real', () => {
+    assert.ok(process.env.NODE_TEST_CONTEXT, 'este archivo corre bajo node --test');
+    assert.equal(usaSmtpReal(), false);
+  });
+
   test('en producción no se escribe en el log el contenido del correo (trae enlaces de un solo uso)', () => {
     const msg = { to: 'a@b.cl', subject: 'Activa tu cuenta', html: '<a href="https://x/?reset=abc">' };
     assert.equal('html' in datosParaLog(msg, true), false);

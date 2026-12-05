@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { enviarInvitacion } from '../services/invitacion.service.js';
 import { desactivarMfa } from '../services/mfa.service.js';
+import { presencia } from '../services/presencia.service.js';
 import { pool } from '../config/database.js';
 import { registrarAuditoria, listAuditoria } from '../services/audit.service.js';
 
@@ -156,4 +157,15 @@ export async function restablecerMfa(req, res) {
   if (!u) return res.status(404).json({ error: 'Usuario no encontrado' });
   await registrarAuditoria(req.user.id, 'usuario.mfa_restablecer', 'usuario', u.id, { email: u.email });
   res.json({ mensaje: 'Verificación en dos pasos restablecida' });
+}
+
+// Conectados en vivo (pestaña "En vivo"): solo conteos por sección, sin datos de personas.
+export function verPresencia(req, res) {
+  res.set('Cache-Control', 'no-store').json(presencia.resumen());
+}
+
+export async function reiniciarMaximoPresencia(req, res) {
+  presencia.reiniciarMaximo();
+  await registrarAuditoria(req.user.id, 'presencia.reiniciar_maximo', 'parametro', 'presencia', null);
+  res.json({ ok: true });
 }

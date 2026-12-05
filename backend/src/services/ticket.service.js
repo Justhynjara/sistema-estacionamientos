@@ -14,9 +14,11 @@ export async function getReservationTtlMin(){
   return Number.isFinite(min) && min>0 ? min : RESERVATION_TTL_MIN_DEFAULT;
 }
 
-export async function calcularMonto(ticketId, fechaEntrada, precioMinuto, tarifaMinima, ahora=Date.now(), tarifasHorario=null){
+// db: la conexión de la transacción en curso, si la hay. Pedir otra al pool desde dentro de una
+// transacción agotaba el pool con cobros simultáneos y colgaba la API (ver tickets.test.js).
+export async function calcularMonto(ticketId, fechaEntrada, precioMinuto, tarifaMinima, ahora=Date.now(), tarifasHorario=null, db=pool){
   const {minutos,bruto}=calcularTarifa(fechaEntrada,precioMinuto,tarifaMinima,ahora,tarifasHorario);
-  const dep=await pool.query(
+  const dep=await db.query(
     `SELECT monto FROM payments WHERE ticket_id=$1 AND tipo='RESERVA' AND estado='APROBADO' LIMIT 1`,
     [ticketId]
   );
@@ -89,7 +91,7 @@ export async function closeTicket(qr, clienteId, metodoPago, cotizacion=null){
     if(!t.rowCount) throw new ErrorNegocio('Ticket activo no encontrado');
     const row=t.rows[0];
     if(row.cliente_id !== clienteId) throw new ErrorNegocio('Este ticket no pertenece a uno de tus estacionamientos');
-    const actual=await calcularMonto(row.id,row.fecha_entrada,row.precio_minuto,row.tarifa_minima,undefined,row.tarifas_horario);
+    const actual=await calcularMonto(row.id,row.fecha_entrada,row.precio_minuto,row.tarifa_minima,undefined,row.tarifas_horario,client);
     // Si el dueño cotizó hace poco, se cobra lo que le dijo al cliente; nunca más que el cálculo
     // actual (p. ej. si el admin bajó la tarifa entremedio).
     const honrada=verificarCotizacion(cotizacion,qr);

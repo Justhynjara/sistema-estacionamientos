@@ -1,0 +1,138 @@
+// Datos y utilidades de la demo de la tesis (ambiente demo separado; ver
+// docs/superpowers/specs/2026-12-01-demo-en-vivo-design.md). Nada de esto corre en producción.
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
+
+// Dominio reservado para ejemplos (RFC 2606): ningún correo de demo llega a una persona real.
+export const DOMINIO_DEMO = 'demo.example.com';
+
+// Estacionamientos ficticios en el centro de Curicó (alrededor de la Plaza de Armas).
+export const ESTACIONAMIENTOS_CURICO = [
+  { nombre: 'Estacionamiento Plaza de Armas', direccion: 'Merced 350, Curicó', latitud: -34.98262, longitud: -71.23912, cupo_maximo: 40, precio_minuto: 25, tarifa_minima: 500 },
+  { nombre: 'Parking Yungay', direccion: 'Yungay 620, Curicó', latitud: -34.98471, longitud: -71.23655, cupo_maximo: 30, precio_minuto: 22, tarifa_minima: 400 },
+  { nombre: 'Estacionamiento Calle Estado', direccion: 'Estado 480, Curicó', latitud: -34.98105, longitud: -71.24210, cupo_maximo: 25, precio_minuto: 20, tarifa_minima: 400 },
+  { nombre: 'Parking Prat', direccion: 'Arturo Prat 715, Curicó', latitud: -34.98640, longitud: -71.24120, cupo_maximo: 35, precio_minuto: 24, tarifa_minima: 500 },
+  { nombre: 'Estacionamiento Peña', direccion: 'Peña 290, Curicó', latitud: -34.97990, longitud: -71.23720, cupo_maximo: 20, precio_minuto: 18, tarifa_minima: 300 },
+  { nombre: 'Parking Carmen Centro', direccion: 'Carmen 560, Curicó', latitud: -34.98355, longitud: -71.24460, cupo_maximo: 45, precio_minuto: 26, tarifa_minima: 600 },
+  { nombre: 'Estacionamiento Membrillar', direccion: 'Membrillar 410, Curicó', latitud: -34.97830, longitud: -71.24040, cupo_maximo: 18, precio_minuto: 18, tarifa_minima: 300 },
+  { nombre: 'Parking Camilo Henríquez', direccion: 'Camilo Henríquez 230, Curicó', latitud: -34.98780, longitud: -71.23480, cupo_maximo: 28, precio_minuto: 21, tarifa_minima: 400 },
+  { nombre: 'Estacionamiento Chacabuco', direccion: 'Chacabuco 845, Curicó', latitud: -34.98920, longitud: -71.23990, cupo_maximo: 32, precio_minuto: 20, tarifa_minima: 400 },
+  { nombre: 'Parking Argomedo', direccion: 'Argomedo 380, Curicó', latitud: -34.97700, longitud: -71.23400, cupo_maximo: 22, precio_minuto: 19, tarifa_minima: 350 },
+  { nombre: 'Estacionamiento Manso de Velasco', direccion: 'Manso de Velasco 1020, Curicó', latitud: -34.99040, longitud: -71.24600, cupo_maximo: 50, precio_minuto: 23, tarifa_minima: 500 },
+  { nombre: 'Parking Terminal Curicó', direccion: 'Avenida Camilo Henríquez 40, Curicó', latitud: -34.98520, longitud: -71.22980, cupo_maximo: 60, precio_minuto: 17, tarifa_minima: 300 }
+];
+
+const CONSONANTES = 'BCDFGHJKLPRSTVWXYZ';
+const LETRAS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
+const elegir = (s, rng) => s[Math.floor(rng() * s.length)];
+const digitos = (n, rng) => Array.from({ length: n }, () => Math.floor(rng() * 10)).join('');
+
+// Patente chilena al azar: 70 % formato nuevo (BBBB12, sin vocales), 30 % antiguo (AB1234).
+export function generarPatente(rng = Math.random) {
+  if (rng() < 0.7) return Array.from({ length: 4 }, () => elegir(CONSONANTES, rng)).join('') + digitos(2, rng);
+  return elegir(LETRAS, rng) + elegir(LETRAS, rng) + digitos(4, rng);
+}
+
+// Seguro contra producción: solo se considera "de demo" una base sin usuarios fuera del dominio de
+// demo. Producción (y la base local de desarrollo) tienen usuarios reales, así que nunca califican.
+export async function baseEsDemo(pool) {
+  const r = await pool.query('SELECT count(*)::int AS n FROM usuarios WHERE email NOT LIKE $1', [`%@${DOMINIO_DEMO}`]);
+  return r.rows[0].n === 0;
+}
+
+const clave = () => crypto.randomBytes(12).toString('base64url'); // 16 caracteres
+
+// Contraseña de una cuenta de demo derivada de un secreto (DEMO_SEMILLA) con HMAC-SHA256: poblar.mjs y
+// el workflow de GitHub que corre simular.mjs calculan la misma clave sin guardar contraseñas en
+// ningún lado. Conocer una clave no revela la semilla ni las demás.
+export function claveDerivada(semilla, email) {
+  if (typeof semilla !== 'string' || semilla.length < 16) throw new Error('DEMO_SEMILLA debe tener al menos 16 caracteres');
+  return crypto.createHmac('sha256', semilla).update(`estacionados-demo:${email}`).digest('base64url').slice(0, 20);
+}
+
+export const CUENTAS_DEMO = [
+  { rol: 'ADMIN', nombre: 'Administración Demo', email: `admin@${DOMINIO_DEMO}` },
+  { rol: 'SOPORTE', nombre: 'Soporte Demo', email: `soporte@${DOMINIO_DEMO}` },
+  ...Array.from({ length: 8 }, (_, i) => ({ rol: 'CLIENTE', nombre: `Dueño Demo ${i + 1}`, email: `dueno${i + 1}@${DOMINIO_DEMO}` }))
+];
+
+// Credenciales de los dueños reconstruidas desde la semilla (lo que usa el workflow de GitHub).
+export function credencialesDuenos(semilla) {
+  return CUENTAS_DEMO.filter(c => c.rol === 'CLIENTE').map(c => ({ rol: c.rol, email: c.email, password: claveDerivada(semilla, c.email) }));
+}
+
+async function borrarDemo(client) {
+  const duenos = `SELECT id FROM usuarios WHERE email LIKE '%@${DOMINIO_DEMO}'`;
+  const recintos = `SELECT id FROM estacionamientos WHERE cliente_id IN (${duenos})`;
+  await client.query(`DELETE FROM payments WHERE estacionamiento_id IN (${recintos})`);
+  await client.query(`DELETE FROM tickets WHERE estacionamiento_id IN (${recintos})`);
+  await client.query(`DELETE FROM estacionamientos WHERE id IN (${recintos})`);
+  await client.query(`DELETE FROM audit_log WHERE usuario_id IN (${duenos})`);
+  await client.query(`DELETE FROM usuarios WHERE id IN (${duenos})`);
+}
+
+// Crea admin, soporte, 8 dueños, los estacionamientos de Curicó y 14 días de cobros pasados.
+// Devuelve las credenciales generadas (el CLI las guarda en un archivo local, nunca en el repo).
+export async function poblarDemo(pool, { borrar = false, rng = Math.random, ahora = Date.now(), semilla = null } = {}) {
+  if (!(await baseEsDemo(pool))) {
+    throw new Error('Esta no es una base de demo: tiene usuarios reales. No se escribió nada.');
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existentes = await client.query('SELECT count(*)::int AS n FROM usuarios');
+    if (existentes.rows[0].n > 0 && !borrar) throw new Error('La demo ya está poblada. Usa --borrar para recrearla.');
+    if (borrar) await borrarDemo(client);
+
+    const credenciales = [];
+    const duenos = [];
+    for (const c of CUENTAS_DEMO) {
+      // Con semilla, las claves se pueden reconstruir (workflow de GitHub); sin ella, son al azar.
+      const password = semilla ? claveDerivada(semilla, c.email) : clave();
+      const r = await client.query(
+        'INSERT INTO usuarios(nombre,email,password_hash,rol) VALUES($1,$2,$3,$4) RETURNING id',
+        [c.nombre, c.email, await bcrypt.hash(password, 10), c.rol]
+      );
+      credenciales.push({ rol: c.rol, email: c.email, password });
+      if (c.rol === 'CLIENTE') duenos.push(r.rows[0].id);
+    }
+
+    let tickets = 0;
+    for (const [i, e] of ESTACIONAMIENTOS_CURICO.entries()) {
+      const r = await client.query(
+        `INSERT INTO estacionamientos(cliente_id,nombre,direccion,latitud,longitud,cupo_maximo,cupos_disponibles,precio_minuto,tarifa_minima)
+         VALUES($1,$2,$3,$4,$5,$6,$6,$7,$8) RETURNING id`,
+        [duenos[i % duenos.length], e.nombre, e.direccion, e.latitud, e.longitud, e.cupo_maximo, e.precio_minuto, e.tarifa_minima]
+      );
+      const filas = { qr: [], patente: [], entrada: [], salida: [], monto: [], metodo: [] };
+      for (let dia = 14; dia >= 1; dia--) {
+        const cantidad = 6 + Math.floor(rng() * Math.max(4, e.cupo_maximo * 0.6));
+        for (let k = 0; k < cantidad; k++) {
+          const entrada = new Date(ahora - dia * 86400000);
+          entrada.setHours(8 + Math.floor(rng() * 11), Math.floor(rng() * 60), 0, 0);
+          const minutos = 15 + Math.floor(rng() * 225);
+          filas.qr.push(crypto.randomBytes(18).toString('hex'));
+          filas.patente.push(generarPatente(rng));
+          filas.entrada.push(entrada.toISOString());
+          filas.salida.push(new Date(entrada.getTime() + minutos * 60000).toISOString());
+          filas.monto.push(Math.max(e.tarifa_minima, Math.ceil(minutos * e.precio_minuto)));
+          filas.metodo.push(['EFECTIVO', 'DEBITO', 'CREDITO'][Math.floor(rng() * 3)]);
+        }
+      }
+      await client.query(
+        `INSERT INTO tickets(estacionamiento_id,codigo_qr,patente,fecha_entrada,fecha_salida,estado,monto,metodo_pago)
+         SELECT $1, q, p, en::timestamptz, sa::timestamptz, 'CERRADO', m, mp
+         FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::numeric[], $7::text[]) AS t(q,p,en,sa,m,mp)`,
+        [r.rows[0].id, filas.qr, filas.patente, filas.entrada, filas.salida, filas.monto, filas.metodo]
+      );
+      tickets += filas.qr.length;
+    }
+    await client.query('COMMIT');
+    return { credenciales, estacionamientos: ESTACIONAMIENTOS_CURICO.length, tickets };
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+}
