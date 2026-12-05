@@ -1,0 +1,25 @@
+# Blueprint de Render SOLO para la web del ambiente demo de la tesis. No incluye ni modifica los
+# servicios de producción (estacionamientos-web / estacionamientos-api).
+#
+# La web demo reenvía /api/* a la API demo desde su propio dominio: así la cookie de sesión es del
+# mismo sitio (SameSite=Lax), igual que en producción. La segunda regla sirve la app en cualquier ruta.
+services:
+  - type: web
+    name: estacionamientos-web-demo
+    runtime: static
+    repo: https://github.com/Justhynjara/sistema-estacionamientos
+    branch: main
+    buildCommand: cd frontend && npm install && npm run build
+    staticPublishPath: frontend/dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://estacionamientos-api-demo.onrender.com
+      - key: VITE_API_BASE
+        value: /api
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://estacionamientos-api-demo.onrender.com/api/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
