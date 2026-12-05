@@ -136,3 +136,12 @@ export async function poblarDemo(pool, { borrar = false, rng = Math.random, ahor
     client.release();
   }
 }
+
+// Contra producción solo se permiten visitantes: se conectan, buscan y miran estacionamientos (solo
+// lectura, nada se escribe en la base). Los autos crean tickets: solo en el ambiente demo o local.
+// Devuelve null si está permitido, o el motivo si no.
+export function validarDestino({ api, autos }) {
+  const esProduccion = /^https:\/\/estacionamientos-api\.onrender\.com\/?$/.test(String(api).trim());
+  if (esProduccion && autos) return 'En producción solo se simulan visitantes (solo lectura). Los autos crean tickets: úsalos en el ambiente demo.';
+  return null;
+}

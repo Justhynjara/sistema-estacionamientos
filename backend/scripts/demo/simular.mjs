@@ -9,12 +9,12 @@
 //   --minutos M     detenerse solo tras M minutos (por defecto, hasta Ctrl+C).
 //
 // Al detenerse cierra las conexiones y cobra los tickets que dejó abiertos. No reserva ni paga
-// por Webpay. Solo debe apuntarse al ambiente demo.
+// por Webpay. Contra producción solo se permiten visitantes (solo lectura); los autos, solo en la demo.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { io } from 'socket.io-client';
-import { generarPatente, credencialesDuenos } from './lib.mjs';
+import { generarPatente, credencialesDuenos, validarDestino } from './lib.mjs';
 
 const args = process.argv.slice(2);
 const valor = (nombre, def) => { const i = args.indexOf(nombre); return i >= 0 && args[i + 1] ? args[i + 1] : def; };
@@ -26,10 +26,8 @@ const CENTRO = { lat: -34.98279, lng: -71.23943 }; // Plaza de Armas de Curicó
 const azar = (min, max) => min + Math.random() * (max - min);
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 
-if (/estacionamientos-api\.onrender\.com/.test(API)) {
-  console.error('Esa es la API de PRODUCCIÓN. La simulación solo corre contra el ambiente demo.');
-  process.exit(1);
-}
+const rechazo = validarDestino({ api: API, autos: AUTOS });
+if (rechazo) { console.error(rechazo); process.exit(1); }
 
 let deteniendo = false;
 const sockets = new Set();

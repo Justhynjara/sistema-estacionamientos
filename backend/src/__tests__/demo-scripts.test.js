@@ -1,13 +1,20 @@
 // Scripts de la demo de la tesis (backend/scripts/demo): patentes válidas para la simulación y el
 // seguro que impide poblar una base que tenga usuarios reales (p. ej. producción por error).
-import { test, describe, after } from 'node:test';
+import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pool } from '../config/database.js';
 import { esPatenteValida } from '../validation/common.schema.js';
-import { generarPatente, baseEsDemo, poblarDemo, ESTACIONAMIENTOS_CURICO, DOMINIO_DEMO, claveDerivada, credencialesDuenos } from '../../scripts/demo/lib.mjs';
+import { generarPatente, baseEsDemo, poblarDemo, ESTACIONAMIENTOS_CURICO, DOMINIO_DEMO, claveDerivada, credencialesDuenos, validarDestino } from '../../scripts/demo/lib.mjs';
 
 describe('scripts de demo', () => {
-  after(() => pool.end());
+  // La prueba crea su propio usuario "real": no puede depender de las cuentas del seed, que en el CI
+  // (base nueva, sin datos de ejemplo) no existen. Sin él, el seguro dejaría poblar la base.
+  const emailReal = `real_${Date.now()}@ejemplo-real.cl`;
+  before(() => pool.query(`INSERT INTO usuarios(nombre,email,password_hash,rol) VALUES('Persona real',$1,'x','USUARIO')`, [emailReal]));
+  after(async () => {
+    await pool.query('DELETE FROM usuarios WHERE email=$1', [emailReal]);
+    await pool.end();
+  });
 
   test('las patentes generadas son válidas para el sistema y usan los dos formatos chilenos', () => {
     let rng = 1;
@@ -37,6 +44,17 @@ describe('scripts de demo', () => {
     assert.deepEqual(c[0], { rol: 'CLIENTE', email: `dueno1@${DOMINIO_DEMO}`, password: claveDerivada('semilla-de-prueba-larga', `dueno1@${DOMINIO_DEMO}`) });
   });
 
+  // Contra producción solo se permiten visitantes (solo leen: buscan y miran estacionamientos). Los
+  // autos crean tickets, y eso solo puede hacerse en el ambiente demo.
+  test('contra producción se permiten visitantes pero no autos', () => {
+    const PROD = 'https://estacionamientos-api.onrender.com';
+    assert.equal(validarDestino({ api: PROD, autos: false }), null);
+    assert.match(validarDestino({ api: PROD, autos: true }), /producción/i);
+    assert.match(validarDestino({ api: `${PROD}/`, autos: true }), /producción/i);
+    assert.equal(validarDestino({ api: 'https://estacionamientos-api-demo.onrender.com', autos: true }), null);
+    assert.equal(validarDestino({ api: 'http://localhost:3000', autos: true }), null);
+  });
+
   test('los estacionamientos de demo están en Curicó y tienen datos completos', () => {
     assert.ok(ESTACIONAMIENTOS_CURICO.length >= 12);
     for (const e of ESTACIONAMIENTOS_CURICO) {
@@ -46,7 +64,6 @@ describe('scripts de demo', () => {
   });
 
   test('una base con usuarios que no son de demo no se considera de demo', async () => {
-    // La base de pruebas tiene las cuentas de ejemplo (@demo.cl), que no son del dominio de demo.
     const r = await pool.query(`SELECT count(*)::int AS n FROM usuarios WHERE email NOT LIKE $1`, [`%@${DOMINIO_DEMO}`]);
     assert.ok(r.rows[0].n > 0);
     assert.equal(await baseEsDemo(pool), false);

@@ -1,9 +1,10 @@
-name: "Demo: prueba de carga en vivo"
+name: "Prueba de carga en vivo"
 
-# Se lanza a mano el día de la presentación: Actions → "Demo: prueba de carga en vivo" → Run workflow.
-# Genera visitantes (y autos con patentes, si se marca) contra el AMBIENTE DEMO. El script se niega a
-# apuntar a la API de producción. Para detenerla antes de tiempo: "Cancel workflow" (al cancelar,
-# cobra los tickets que dejó abiertos).
+# Se lanza a mano el día de la presentación: Actions → "Prueba de carga en vivo" → Run workflow.
+# - sitio = produccion: solo visitantes que buscan y miran estacionamientos (solo lectura: no se crea
+#   nada en la base). Se ven en la pestaña "En vivo" del panel real.
+# - sitio = demo: además puede simular autos con patentes (tickets que se emiten y se cobran).
+# Para detenerla antes de tiempo: "Cancel workflow" (al cancelar, cobra los tickets que dejó abiertos).
 on:
   workflow_dispatch:
     inputs:
@@ -17,15 +18,15 @@ on:
         type: number
         default: 30
         required: true
+      sitio:
+        description: "Dónde generar la carga"
+        type: choice
+        options: [produccion, demo]
+        default: produccion
       autos:
-        description: "Simular autos entrando y saliendo (tickets con patentes)"
+        description: "Simular autos con patentes (solo en el sitio demo)"
         type: boolean
-        default: true
-      api:
-        description: "URL de la API demo"
-        type: string
-        default: "https://estacionamientos-api-demo.onrender.com"
-        required: true
+        default: false
 
 permissions:
   contents: read
@@ -42,11 +43,11 @@ jobs:
     timeout-minutes: 135
     env:
       # Los valores del formulario se pasan como variables de entorno, nunca interpolados en el
-      # comando: así un texto malicioso en "api" no puede inyectar instrucciones en la shell.
+      # comando: así ningún valor del formulario puede inyectar instrucciones en la shell.
       VISITANTES: ${{ inputs.visitantes }}
       MINUTOS: ${{ inputs.minutos }}
       AUTOS: ${{ inputs.autos }}
-      API_DEMO: ${{ inputs.api }}
+      SITIO: ${{ inputs.sitio }}
       DEMO_SEMILLA: ${{ secrets.DEMO_SEMILLA }}
     steps:
       - uses: actions/checkout@v5
@@ -57,25 +58,31 @@ jobs:
         run: |
           [[ "$VISITANTES" =~ ^[0-9]+$ ]] && (( VISITANTES >= 1 && VISITANTES <= 1000 )) || { echo "::error::visitantes debe estar entre 1 y 1000"; exit 1; }
           [[ "$MINUTOS" =~ ^[0-9]+$ ]] && (( MINUTOS >= 1 && MINUTOS <= 120 )) || { echo "::error::minutos debe estar entre 1 y 120"; exit 1; }
-          [[ "$API_DEMO" =~ ^https://[a-z0-9.-]+\.onrender\.com$ ]] || { echo "::error::api debe ser una URL https de onrender.com"; exit 1; }
+          case "$SITIO" in
+            produccion) API=https://estacionamientos-api.onrender.com ;;
+            demo) API=https://estacionamientos-api-demo.onrender.com ;;
+            *) echo "::error::sitio inválido"; exit 1 ;;
+          esac
+          if [[ "$AUTOS" == "true" && "$SITIO" != "demo" ]]; then echo "::error::Los autos solo se simulan en el sitio demo (en producción crearían tickets reales)"; exit 1; fi
           if [[ "$AUTOS" == "true" && -z "$DEMO_SEMILLA" ]]; then echo "::error::Falta el secreto DEMO_SEMILLA (Settings → Secrets and variables → Actions)"; exit 1; fi
+          echo "API=$API" >> "$GITHUB_ENV"
 
       - name: Instalar dependencias del backend
         working-directory: backend
         run: npm ci
 
       # Render (plan gratis) duerme los servicios sin uso: se despierta la API antes de empezar.
-      - name: Despertar la API demo
+      - name: Despertar la API
         run: |
           for i in $(seq 1 36); do
-            if curl -fsS --max-time 10 "$API_DEMO/health" > /dev/null; then echo "API lista"; exit 0; fi
+            if curl -fsS --max-time 10 "$API/health" > /dev/null; then echo "API lista"; exit 0; fi
             echo "Esperando a que la API despierte ($i/36)…"; sleep 5
           done
-          echo "::error::La API demo no respondió en 3 minutos"; exit 1
+          echo "::error::La API no respondió en 3 minutos"; exit 1
 
       - name: Simular
         working-directory: backend
         run: |
-          ARGS=(--api "$API_DEMO" --visitantes "$VISITANTES" --minutos "$MINUTOS")
+          ARGS=(--api "$API" --visitantes "$VISITANTES" --minutos "$MINUTOS")
           [[ "$AUTOS" == "true" ]] && ARGS+=(--autos)
           node scripts/demo/simular.mjs "${ARGS[@]}"
