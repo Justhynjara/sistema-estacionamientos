@@ -7,14 +7,15 @@
 //   --autos         con las cuentas de dueños de demo (.credenciales-demo.json), emite tickets con
 //                   patentes chilenas al azar y los cobra 2–8 min después.
 //   --minutos M     detenerse solo tras M minutos (por defecto, hasta Ctrl+C).
+//   --cuenta-flujo  usar la cuenta del flujo también fuera de producción (para ensayar en local).
 //
 // Al detenerse cierra las conexiones y cobra los tickets que dejó abiertos. No reserva ni paga
-// por Webpay. Contra producción solo se permiten visitantes (solo lectura); los autos, solo en la demo.
+// por Webpay. En producción, los autos entran solo con la cuenta del flujo (flujo.mjs crear).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { io } from 'socket.io-client';
-import { generarPatente, credencialesDuenos, validarDestino } from './lib.mjs';
+import { generarPatente, credencialesDuenos, credencialesFlujo, validarDestino } from './lib.mjs';
 
 const args = process.argv.slice(2);
 const valor = (nombre, def) => { const i = args.indexOf(nombre); return i >= 0 && args[i + 1] ? args[i + 1] : def; };
@@ -26,7 +27,8 @@ const CENTRO = { lat: -34.98279, lng: -71.23943 }; // Plaza de Armas de Curicó
 const azar = (min, max) => min + Math.random() * (max - min);
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 
-const rechazo = validarDestino({ api: API, autos: AUTOS });
+const ES_PRODUCCION = /^https:\/\/estacionamientos-api\.onrender\.com$/.test(API);
+const rechazo = validarDestino({ api: API, autos: AUTOS, semilla: process.env.DEMO_SEMILLA });
 if (rechazo) { console.error(rechazo); process.exit(1); }
 
 let deteniendo = false;
@@ -113,7 +115,9 @@ if (AUTOS) {
   // En GitHub Actions las claves se derivan de DEMO_SEMILLA; en un equipo, del archivo de poblar.mjs.
   const archivo = path.join(path.dirname(fileURLToPath(import.meta.url)), '.credenciales-demo.json');
   let cuentas;
-  if (process.env.DEMO_SEMILLA) cuentas = credencialesDuenos(process.env.DEMO_SEMILLA);
+  // En producción solo la cuenta del flujo (creada con flujo.mjs); en la demo, los 8 dueños de demo.
+  if (ES_PRODUCCION || args.includes('--cuenta-flujo')) cuentas = credencialesFlujo(process.env.DEMO_SEMILLA);
+  else if (process.env.DEMO_SEMILLA) cuentas = credencialesDuenos(process.env.DEMO_SEMILLA);
   else if (fs.existsSync(archivo)) ({ cuentas } = JSON.parse(fs.readFileSync(archivo, 'utf8')));
   else { console.error('Faltan las credenciales de demo: define DEMO_SEMILLA o corre primero poblar.mjs.'); process.exit(1); }
   for (const c of cuentas.filter(c => c.rol === 'CLIENTE')) dueno(c).catch(e => { stats.errores++; console.error(`Dueño ${c.email}: ${e.message}`); });

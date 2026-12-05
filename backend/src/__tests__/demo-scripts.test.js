@@ -46,11 +46,13 @@ describe('scripts de demo', () => {
 
   // Contra producción solo se permiten visitantes (solo leen: buscan y miran estacionamientos). Los
   // autos crean tickets, y eso solo puede hacerse en el ambiente demo.
-  test('contra producción se permiten visitantes pero no autos', () => {
+  test('contra producción, los autos exigen la semilla de la cuenta del flujo', () => {
     const PROD = 'https://estacionamientos-api.onrender.com';
     assert.equal(validarDestino({ api: PROD, autos: false }), null);
-    assert.match(validarDestino({ api: PROD, autos: true }), /producción/i);
-    assert.match(validarDestino({ api: `${PROD}/`, autos: true }), /producción/i);
+    // En producción los autos solo corren con la semilla de la cuenta del flujo (flujo.mjs).
+    assert.match(validarDestino({ api: PROD, autos: true }), /DEMO_SEMILLA/);
+    assert.match(validarDestino({ api: `${PROD}/`, autos: true, semilla: '' }), /DEMO_SEMILLA/);
+    assert.equal(validarDestino({ api: PROD, autos: true, semilla: 'semilla-de-prueba-larga' }), null);
     assert.equal(validarDestino({ api: 'https://estacionamientos-api-demo.onrender.com', autos: true }), null);
     assert.equal(validarDestino({ api: 'http://localhost:3000', autos: true }), null);
   });

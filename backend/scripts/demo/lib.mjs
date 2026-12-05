@@ -140,8 +140,63 @@ export async function poblarDemo(pool, { borrar = false, rng = Math.random, ahor
 // Contra producción solo se permiten visitantes: se conectan, buscan y miran estacionamientos (solo
 // lectura, nada se escribe en la base). Los autos crean tickets: solo en el ambiente demo o local.
 // Devuelve null si está permitido, o el motivo si no.
-export function validarDestino({ api, autos }) {
+export function validarDestino({ api, autos, semilla = null }) {
   const esProduccion = /^https:\/\/estacionamientos-api\.onrender\.com\/?$/.test(String(api).trim());
-  if (esProduccion && autos) return 'En producción solo se simulan visitantes (solo lectura). Los autos crean tickets: úsalos en el ambiente demo.';
+  // En producción los autos entran solo con la cuenta del flujo (flujo.mjs), cuya clave sale de la
+  // semilla; el servidor no le deja operar estacionamientos de otros dueños.
+  if (esProduccion && autos && !semilla) return 'Para simular autos en producción define DEMO_SEMILLA y crea antes la cuenta del flujo (node scripts/demo/flujo.mjs crear).';
   return null;
+}
+
+// Cuenta del flujo de autos en PRODUCCIÓN para el día de la tesis: se crea antes de presentar y se
+// borra al terminar (scripts/demo/flujo.mjs). Nombres normales; el correo es de un dominio reservado
+// para ejemplos (RFC 2606), así que nunca llega a una persona.
+export const CUENTA_FLUJO = { nombre: 'Estacionamientos Centro Curicó', email: 'operaciones.curico@example.com' };
+
+export function credencialesFlujo(semilla) {
+  return [{ rol: 'CLIENTE', email: CUENTA_FLUJO.email, password: claveDerivada(semilla, CUENTA_FLUJO.email) }];
+}
+
+export async function crearCuentaFlujo(pool, semilla) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existe = await client.query('SELECT 1 FROM usuarios WHERE email=$1', [CUENTA_FLUJO.email]);
+    if (existe.rowCount) throw new Error('La cuenta del flujo ya existe. Bórrala antes con: node scripts/demo/flujo.mjs borrar');
+    const u = await client.query(
+      `INSERT INTO usuarios(nombre,email,password_hash,rol) VALUES($1,$2,$3,'CLIENTE') RETURNING id`,
+      [CUENTA_FLUJO.nombre, CUENTA_FLUJO.email, await bcrypt.hash(claveDerivada(semilla, CUENTA_FLUJO.email), 10)]
+    );
+    for (const e of ESTACIONAMIENTOS_CURICO.slice(0, 5)) {
+      await client.query(
+        `INSERT INTO estacionamientos(cliente_id,nombre,direccion,latitud,longitud,cupo_maximo,cupos_disponibles,precio_minuto,tarifa_minima)
+         VALUES($1,$2,$3,$4,$5,$6,$6,$7,$8)`,
+        [u.rows[0].id, e.nombre, e.direccion, e.latitud, e.longitud, e.cupo_maximo, e.precio_minuto, e.tarifa_minima]
+      );
+    }
+    await client.query('COMMIT');
+    return { estacionamientos: 5 };
+  } catch (e) { await client.query('ROLLBACK'); throw e; }
+  finally { client.release(); }
+}
+
+// Borra la cuenta del flujo con TODO lo que cuelga de ella. Cada DELETE se filtra por el id de esa
+// única cuenta: no puede alcanzar datos de otros usuarios ni estacionamientos.
+export async function borrarCuentaFlujo(pool) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const u = await client.query('SELECT id FROM usuarios WHERE email=$1', [CUENTA_FLUJO.email]);
+    if (!u.rowCount) { await client.query('ROLLBACK'); return { usuarios: 0, estacionamientos: 0, tickets: 0 }; }
+    const id = u.rows[0].id;
+    const recintos = 'SELECT id FROM estacionamientos WHERE cliente_id=$1';
+    await client.query(`DELETE FROM payments WHERE estacionamiento_id IN (${recintos}) OR ticket_id IN (SELECT id FROM tickets WHERE estacionamiento_id IN (${recintos}))`, [id]);
+    const t = await client.query(`DELETE FROM tickets WHERE estacionamiento_id IN (${recintos})`, [id]);
+    const e = await client.query('DELETE FROM estacionamientos WHERE cliente_id=$1', [id]);
+    await client.query('DELETE FROM audit_log WHERE usuario_id=$1 OR entidad_id=$2', [id, String(id)]);
+    await client.query('DELETE FROM usuarios WHERE id=$1', [id]);
+    await client.query('COMMIT');
+    return { usuarios: 1, estacionamientos: e.rowCount, tickets: t.rowCount };
+  } catch (err) { await client.query('ROLLBACK'); throw err; }
+  finally { client.release(); }
 }

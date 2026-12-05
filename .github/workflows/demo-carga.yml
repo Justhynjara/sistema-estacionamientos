@@ -1,9 +1,9 @@
 name: "Prueba de carga en vivo"
 
 # Se lanza a mano el día de la presentación: Actions → "Prueba de carga en vivo" → Run workflow.
-# - sitio = produccion: solo visitantes que buscan y miran estacionamientos (solo lectura: no se crea
-#   nada en la base). Se ven en la pestaña "En vivo" del panel real.
-# - sitio = demo: además puede simular autos con patentes (tickets que se emiten y se cobran).
+# - visitantes: buscan y miran estacionamientos (solo lectura). Se ven en la pestaña "En vivo".
+# - autos: emiten y cobran tickets con patentes. En producción operan SOLO en la cuenta del flujo, que
+#   se crea antes con `node scripts/demo/flujo.mjs crear` y se borra al terminar con `... borrar`.
 # Para detenerla antes de tiempo: "Cancel workflow" (al cancelar, cobra los tickets que dejó abiertos).
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ on:
         options: [produccion, demo]
         default: produccion
       autos:
-        description: "Simular autos con patentes (solo en el sitio demo)"
+        description: "Simular autos con patentes (en producción, crea antes la cuenta del flujo)"
         type: boolean
         default: false
 
@@ -63,7 +63,6 @@ jobs:
             demo) API=https://estacionamientos-api-demo.onrender.com ;;
             *) echo "::error::sitio inválido"; exit 1 ;;
           esac
-          if [[ "$AUTOS" == "true" && "$SITIO" != "demo" ]]; then echo "::error::Los autos solo se simulan en el sitio demo (en producción crearían tickets reales)"; exit 1; fi
           if [[ "$AUTOS" == "true" && -z "$DEMO_SEMILLA" ]]; then echo "::error::Falta el secreto DEMO_SEMILLA (Settings → Secrets and variables → Actions)"; exit 1; fi
           echo "API=$API" >> "$GITHUB_ENV"
 
