@@ -6,7 +6,7 @@ import { qrPayload } from './qr.js';
 // público de postulación; la patente; el código) se escapa para que no pueda inyectar scripts.
 const escapar = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// Imprime un comprobante formateado para impresoras térmicas de recibos (ej. Epson TM-T20/TM-88)
+// Imprime un comprobante para impresoras térmicas de 58 mm (48 mm imprimibles; en una de 80 mm sale igual, más angosto)
 // conectadas como impresora del sistema operativo (USB o red), usando el diálogo de impresión
 // del navegador. El usuario debe elegir esa impresora una vez; el navegador recuerda la elección.
 export async function imprimirTicket({
@@ -35,14 +35,15 @@ export async function imprimirTicket({
   win.document.open();
   win.document.write(`<!doctype html><html><head><title>Ticket</title>
     <style>
-      @page { size: 80mm auto; margin: 0; }
+      @page { margin: 0; }
       * { box-sizing: border-box; }
-      body { font-family: 'Courier New', monospace; width: 74mm; margin: 0 auto; padding: 10px 6px; font-size: 12px; color: #000; }
-      h1 { font-size: 15px; text-align: center; margin: 0 0 2px; }
+      body { font-family: 'Courier New', monospace; width: 48mm; margin: 0 auto; padding: 2mm 0; font-size: 11px; overflow-wrap: break-word; color: #000; }
+      h1 { font-size: 14px; text-align: center; margin: 0 0 2px; }
       p { margin: 2px 0; }
       .center { text-align: center; }
       .linea { border-top: 1px dashed #000; margin: 8px 0; }
-      .fila { display: flex; justify-content: space-between; gap: 8px; margin: 3px 0; }
+      .fila { display: flex; justify-content: space-between; gap: 6px; margin: 3px 0; }
+      .fila span:last-child { text-align: right; }
       img { display: block; margin: 10px auto; }
       .codigo { text-align: center; font-size: 10px; word-break: break-all; margin-top: 4px; }
     </style>
@@ -61,6 +62,15 @@ export async function imprimirTicket({
   win.document.close();
 
   setTimeout(() => {
-    try { win.focus(); win.print(); } catch { /* usuario cerró la ventana */ }
+    try {
+      // CSS no admite "58mm auto": sin un alto concreto el navegador ignora el tamaño y usa el papel
+      // por defecto. Se mide el ticket ya dibujado para que la hoja termine donde termina el texto.
+      const alto = Math.ceil(win.document.body.getBoundingClientRect().height * 25.4 / 96) + 4;
+      const hoja = win.document.createElement('style');
+      hoja.textContent = `@page { size: 58mm ${alto}mm; margin: 0; }`;
+      win.document.head.appendChild(hoja);
+      win.focus();
+      win.print();
+    } catch { /* usuario cerró la ventana */ }
   }, 350);
 }

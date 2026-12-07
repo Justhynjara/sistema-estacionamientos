@@ -21,4 +21,26 @@ describe('imprimirTicket', () => {
     expect(html).toContain('&lt;img src=x onerror=&quot;fetch(&#39;//evil.test&#39;)&quot;&gt;Parking');
     expect(html).toContain('&lt;b&gt;AB1234&lt;/b&gt;');
   });
+
+  test('imprime en papel de 58 mm con el alto real del ticket', async () => {
+    vi.useFakeTimers();
+    const doc = document.implementation.createHTMLDocument('');
+    let html = '';
+    const win = {
+      document: {
+        write: t => { html = t; }, open() {}, close() {},
+        createElement: t => doc.createElement(t), head: doc.head,
+        body: { getBoundingClientRect: () => ({ height: 384 }) } // 384 px = 101,6 mm
+      },
+      focus() {}, print: vi.fn()
+    };
+    vi.spyOn(window, 'open').mockReturnValue(win);
+
+    await imprimirTicket({ nombreEstacionamiento: 'Parking', codigo: 'abc' });
+    vi.runAllTimers();
+
+    expect(html).toContain('width: 48mm');
+    expect(doc.head.textContent).toContain('@page { size: 58mm 106mm; margin: 0; }');
+    expect(win.print).toHaveBeenCalledOnce();
+  });
 });
