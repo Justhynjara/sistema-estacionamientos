@@ -14,7 +14,10 @@ export async function imprimirTicket({
   direccion,
   codigo,
   detalle = [], // [[etiqueta, valor], ...]
-  pie = 'Gracias por su preferencia'
+  pie = 'Gracias por su preferencia',
+  // El celular ignora el tamaño de hoja y arma una página carta que la térmica después achica. Con
+  // termica, todo se mide como fracción del ancho de la hoja: al achicarla queda del tamaño correcto.
+  termica = false
 }) {
   // Abrir la ventana ANTES de cualquier await: los navegadores bloquean popups
   // que no ocurren de forma síncrona dentro del gesto de clic del usuario.
@@ -36,16 +39,18 @@ export async function imprimirTicket({
   win.document.write(`<!doctype html><html><head><title>Ticket</title>
     <style>
       @page { margin: 0; }
+      :root { --mm: 1mm; }
+      ${termica ? '@media print { :root { --mm: calc(100vw / 58); } }' : ''}
       * { box-sizing: border-box; }
-      body { font-family: 'Courier New', monospace; width: 48mm; margin: 0 auto; padding: 2mm 0; font-size: 11px; overflow-wrap: break-word; color: #000; }
-      h1 { font-size: 14px; text-align: center; margin: 0 0 2px; }
-      p { margin: 2px 0; }
+      body { font-family: 'Courier New', monospace; width: calc(48 * var(--mm)); margin: 0 auto; padding: calc(2 * var(--mm)) 0; font-size: calc(2.9 * var(--mm)); overflow-wrap: break-word; color: #000; }
+      h1 { font-size: calc(3.7 * var(--mm)); text-align: center; margin: 0 0 calc(.5 * var(--mm)); }
+      p { margin: calc(.5 * var(--mm)) 0; }
       .center { text-align: center; }
-      .linea { border-top: 1px dashed #000; margin: 8px 0; }
-      .fila { display: flex; justify-content: space-between; gap: 6px; margin: 3px 0; }
+      .linea { border-top: 1px dashed #000; margin: calc(2 * var(--mm)) 0; }
+      .fila { display: flex; justify-content: space-between; gap: calc(1.5 * var(--mm)); margin: calc(.8 * var(--mm)) 0; }
       .fila span:last-child { text-align: right; }
-      img { display: block; margin: 10px auto; }
-      .codigo { text-align: center; font-size: 10px; word-break: break-all; margin-top: 4px; }
+      img { display: block; width: calc(42 * var(--mm)); height: calc(42 * var(--mm)); margin: calc(2 * var(--mm)) auto; break-inside: avoid; }
+      .codigo { text-align: center; font-size: calc(2.6 * var(--mm)); word-break: break-all; margin-top: calc(1 * var(--mm)); }
     </style>
     </head><body>
       <h1>${escapar(nombreEstacionamiento || 'Estacionamiento')}</h1>
@@ -53,7 +58,7 @@ export async function imprimirTicket({
       <div class="linea"></div>
       ${filas}
       <div class="linea"></div>
-      ${qrDataUrl ? `<img src="${qrDataUrl}" width="150" height="150" alt="Código QR del ticket ${escapar(codigo)}"/>` : ''}
+      ${qrDataUrl ? `<img src="${qrDataUrl}" alt="Código QR del ticket ${escapar(codigo)}"/>` : ''}
       <p class="codigo">${escapar(codigo)}</p>
       <div class="linea"></div>
       <p class="center">${escapar(pie)}</p>

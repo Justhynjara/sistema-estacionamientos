@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { api } from './services/api.js';
 import QRCodeCanvas from './QRCode.jsx';
 import Pagination, { usePagination } from './Pagination.jsx';
-import { imprimirTicket } from './utils/print.js';
+import { BotonImprimir, ConexionImpresora } from './Impresora.jsx';
 import QRScanner from './QRScanner.jsx';
 // El lector de patentes (y su OCR) se descarga solo cuando el cajero abre la cámara.
 const PatenteScanner = lazy(() => import('./PatenteScanner.jsx'));
@@ -44,6 +44,12 @@ function todayStr() {
 function fmtHora(iso) {
   if (!iso) return '—';
   return new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+}
+
+// Corta, para que quepa en una línea del ticket de 58 mm.
+function fmtFechaTicket(fecha) {
+  const d = new Date(fecha);
+  return `${d.toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${fmtHora(d)}`;
 }
 
 // En el dashboard un ticket puede haber entrado otro día (se cobró en la fecha consultada):
@@ -203,21 +209,21 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
               ? `Cobro registrado (Efectivo): $${monto.toLocaleString('es-CL')} — Vuelto: $${vuelto.toLocaleString('es-CL')}`
               : `Cobro registrado (Efectivo): $${monto.toLocaleString('es-CL')} — Faltan $${Math.abs(vuelto).toLocaleString('es-CL')} (el monto subió entre la cotización y el cobro)`)
           : `Cobro registrado (${METODO_LABEL[cobro.metodo]}): $${monto.toLocaleString('es-CL')}`,
-        imprimir: () => imprimirTicket({
+        comprobante: {
           nombreEstacionamiento: r.data.estacionamiento_nombre,
           direccion: r.data.estacionamiento_direccion,
           codigo: r.data.codigo_qr,
           detalle: [
             ['Patente', r.data.patente || '—'],
-            ['Entrada', new Date(r.data.fecha_entrada).toLocaleString('es-CL')],
-            ['Salida', new Date().toLocaleString('es-CL')],
+            ['Entrada', fmtFechaTicket(r.data.fecha_entrada)],
+            ['Salida', fmtFechaTicket(new Date())],
             ...(r.data.descuentoReserva > 0 ? [['Descuento reserva pagada', `-$${Number(r.data.descuentoReserva).toLocaleString('es-CL')}`]] : []),
             ['Total a pagar', `$${monto.toLocaleString('es-CL')}`],
             ['Método de pago', METODO_LABEL[r.data.metodo_pago] || r.data.metodo_pago],
             ...(esEfectivo ? [['Recibido', `$${recibido.toLocaleString('es-CL')}`], ['Vuelto', `$${Math.max(0, vuelto).toLocaleString('es-CL')}`]] : [])
           ],
           pie: 'Comprobante de pago — Gracias por su preferencia'
-        })
+        }
       });
       setCobro(null); setCodigo('');
       reloadParking(); cargarActivos();
@@ -360,7 +366,7 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
         {mensaje && (
           <div ref={mensajeRef} className={'badge ' + mensaje.tipo}>
             <span style={{ flex: 1 }}>{mensaje.texto}</span>
-            {mensaje.imprimir && <button type="button" className="secondary small" onClick={mensaje.imprimir}><Icon name="printer" size={16} />Imprimir comprobante</button>}
+            {mensaje.comprobante && <BotonImprimir datos={mensaje.comprobante} className="secondary small" iconSize={16}>Imprimir comprobante</BotonImprimir>}
           </div>
         )}
         <div className="row-form">
@@ -462,6 +468,7 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
           )}
         </div>
         <div style={{ marginTop: 14 }}><Capacidad libres={seleccionado.cupos_disponibles} total={seleccionado.cupo_maximo} /></div>
+        <ConexionImpresora />
       </div>
 
       {emitiendo && (
@@ -509,17 +516,17 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
           </div>
           <p className="codigo-largo">{ticketEmitido.codigo}</p>
           <div className="row-form">
-            <button type="button" onClick={() => imprimirTicket({
+            <BotonImprimir datos={{
               nombreEstacionamiento: ticketEmitido.nombre,
               direccion: ticketEmitido.direccion,
               codigo: ticketEmitido.codigo,
               detalle: [
                 ['Patente', ticketEmitido.patente || '—'],
-                ['Entrada', new Date(ticketEmitido.fechaEntrada).toLocaleString('es-CL')],
+                ['Entrada', fmtFechaTicket(ticketEmitido.fechaEntrada)],
                 ['Tarifa', ticketEmitido.tarifa]
               ],
               pie: 'Conserve este ticket para retirar su vehículo'
-            })}><Icon name="printer" />Imprimir ticket</button>
+            }}>Imprimir ticket</BotonImprimir>
             <button type="button" className="secondary" onClick={() => setTicketEmitido(null)}>Cerrar</button>
           </div>
         </div>

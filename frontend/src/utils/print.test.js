@@ -39,8 +39,12 @@ describe('imprimirTicket', () => {
     await imprimirTicket({ nombreEstacionamiento: 'Parking', codigo: 'abc' });
     vi.runAllTimers();
 
-    expect(html).toContain('width: 48mm');
+    expect(html).toContain('width: calc(48 * var(--mm))');
+    expect(html).not.toContain('100vw');
     expect(doc.head.textContent).toContain('@page { size: 58mm 106mm; margin: 0; }');
     expect(win.print).toHaveBeenCalledOnce();
+
+    await imprimirTicket({ nombreEstacionamiento: 'Parking', codigo: 'abc', termica: true });
+    expect(html).toContain('--mm: calc(100vw / 58)');
   });
 });
