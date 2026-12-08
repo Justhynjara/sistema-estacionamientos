@@ -53,13 +53,27 @@ describe('formato del ticket ESC/POS', () => {
 });
 
 describe('BotonImprimir', () => {
-  test('sin Web Serial o sin impresora conectada usa el diálogo del navegador', async () => {
+  test('sin Web Serial usa el diálogo del navegador', async () => {
     const user = userEvent.setup();
     render(<BotonImprimir datos={datos}>Imprimir ticket</BotonImprimir>);
     await user.click(screen.getByRole('button', { name: 'Imprimir ticket' }));
-    conSerial({ getPorts: async () => [] });
+    expect(imprimirTicket).toHaveBeenCalledOnce();
+  });
+
+  test('la primera vez pide elegir la impresora y luego imprime; si se cancela, ofrece otra', async () => {
+    const p = puertoFalso();
+    let elegidos = [];
+    const requestPort = vi.fn().mockRejectedValueOnce(new DOMException('x', 'NotFoundError')).mockImplementationOnce(async () => { elegidos = [p]; return p; });
+    conSerial({ getPorts: async () => elegidos, requestPort });
+    const user = userEvent.setup();
+    render(<><ConexionImpresora /><BotonImprimir datos={datos}>Imprimir ticket</BotonImprimir></>);
     await user.click(screen.getByRole('button', { name: 'Imprimir ticket' }));
-    expect(imprimirTicket).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no elegiste impresora/i);
+    expect(screen.getByRole('button', { name: 'Usar otra impresora' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Imprimir ticket' }));
+    await vi.waitFor(() => expect(String.fromCharCode(...p.enviados)).toContain('BCDF12'));
+    expect(await screen.findByRole('button', { name: 'Cambiar impresora' })).toBeInTheDocument();
+    expect(imprimirTicket).not.toHaveBeenCalled();
   });
 
   test('con impresora conectada envía el ticket directo y cierra el puerto', async () => {

@@ -74,6 +74,8 @@ export function armarTicket({ nombreEstacionamiento, direccion, codigo, detalle 
   return new Uint8Array(b);
 }
 
+export const CAMBIO_IMPRESORA = 'impresora-cambio';
+
 export const impresoraSoportada = () => typeof navigator !== 'undefined' && !!navigator.serial;
 
 // El navegador recuerda el permiso por sitio: la impresora conectada es el puerto ya autorizado.
@@ -90,11 +92,13 @@ export async function conectarImpresora() {
     throw e;
   }
   for (const otro of await navigator.serial.getPorts()) if (otro !== puerto) await otro.forget();
+  window.dispatchEvent(new Event(CAMBIO_IMPRESORA));
   return true;
 }
 
 export async function quitarImpresora() {
   for (const p of await navigator.serial.getPorts()) await p.forget();
+  window.dispatchEvent(new Event(CAMBIO_IMPRESORA));
 }
 
 export async function enviarAImpresora(puerto, bytes) {

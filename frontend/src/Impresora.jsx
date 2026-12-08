@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import Icon from './Icon.jsx';
 import { imprimirTicket } from './utils/print.js';
 import { compartirTicket, puedeCompartirImagen } from './utils/ticketImagen.js';
-import { armarTicket, conectarImpresora, enviarAImpresora, impresoraConectada, impresoraSoportada, quitarImpresora } from './utils/impresora.js';
+import { CAMBIO_IMPRESORA, armarTicket, conectarImpresora, enviarAImpresora, impresoraConectada, impresoraSoportada, quitarImpresora } from './utils/impresora.js';
 
-// Con una impresora térmica conectada, el ticket sale directo; si no, por el diálogo del navegador.
+// Donde se puede, el ticket sale directo en la térmica (la primera vez pide elegirla: en el diálogo del
+// sistema no aparece si no tiene controlador). En el resto se usa el diálogo del navegador.
 // En el celular también se puede pasar como imagen de 58 mm a una app de impresión.
 export function BotonImprimir({ datos, children, className, iconSize }) {
-  const [estado, setEstado] = useState(''); // '' | enviando | error | errorImagen
+  const [estado, setEstado] = useState(''); // '' | enviando | sinElegir | error | errorImagen
   const porNavegador = () => imprimirTicket({ ...datos, termica: true });
   async function compartir() {
     setEstado('');
@@ -15,10 +16,16 @@ export function BotonImprimir({ datos, children, className, iconSize }) {
   }
   async function imprimir() {
     if (!impresoraSoportada()) return porNavegador();
-    const puerto = await impresoraConectada();
-    if (!puerto) return porNavegador();
-    setEstado('enviando');
-    try { await enviarAImpresora(puerto, armarTicket(datos)); setEstado(''); } catch { setEstado('error'); }
+    try {
+      let puerto = await impresoraConectada();
+      if (!puerto) {
+        if (!await conectarImpresora()) return setEstado('sinElegir');
+        puerto = await impresoraConectada();
+      }
+      setEstado('enviando');
+      await enviarAImpresora(puerto, armarTicket(datos));
+      setEstado('');
+    } catch { setEstado('error'); }
   }
   return (
     <>
@@ -27,10 +34,12 @@ export function BotonImprimir({ datos, children, className, iconSize }) {
       </button>
       {puedeCompartirImagen() && <button type="button" className="secondary small" onClick={compartir}>Enviar a app de impresión</button>}
       {estado === 'errorImagen' && <span className="small" role="alert">No se pudo compartir el ticket. Intenta con el botón de imprimir.</span>}
-      {estado === 'error' && (
+      {(estado === 'error' || estado === 'sinElegir') && (
         <>
           <button type="button" className="secondary small" onClick={() => { setEstado(''); porNavegador(); }}>Usar otra impresora</button>
-          <span className="small" role="alert">No se pudo imprimir. Revisa que la impresora esté encendida, cerca y con papel, e intenta de nuevo.</span>
+          <span className="small" role="alert">{estado === 'error'
+            ? 'No se pudo imprimir. Revisa que la impresora esté encendida, cerca y con papel, e intenta de nuevo.'
+            : 'No elegiste impresora. Si no aparece en la lista, enciéndela y empareja su Bluetooth con este equipo.'}</span>
         </>
       )}
     </>
@@ -42,8 +51,10 @@ export function ConexionImpresora() {
   const [error, setError] = useState('');
   useEffect(() => {
     let vigente = true;
-    impresoraConectada().then(p => vigente && setConectada(!!p));
-    return () => { vigente = false; };
+    const revisar = () => impresoraConectada().then(p => vigente && setConectada(!!p));
+    revisar();
+    window.addEventListener(CAMBIO_IMPRESORA, revisar);
+    return () => { vigente = false; window.removeEventListener(CAMBIO_IMPRESORA, revisar); };
   }, []);
   // Brave, Firefox y otros no permiten la conexión directa. En el celular queda la app de impresión.
   if (!impresoraSoportada()) {
