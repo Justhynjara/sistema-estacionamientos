@@ -51,7 +51,11 @@
   --shadow-sm:0 1px 2px rgba(14,23,38,.08);
   --shadow-md:0 6px 18px rgba(14,23,38,.10);
   --shadow-lg:0 16px 40px rgba(14,23,38,.18);
-  --header-h:58px;
+  /* Espacio que ocupan la hora/cámara (arriba) y la barra de inicio (abajo) en teléfonos a pantalla
+     completa; 0 en el navegador normal. */
+  --borde-sup:env(safe-area-inset-top, 0px);
+  --borde-inf:env(safe-area-inset-bottom, 0px);
+  --header-h:calc(58px + var(--borde-sup));
   color-scheme:light;
 }
 
@@ -1124,3 +1128,15 @@ body:has(.cookie-notice){padding-bottom:var(--aviso-cookies, 0px)}
 .envivo-secciones .barra{height:8px;border-radius:4px;background:var(--rule-soft);overflow:hidden}
 .envivo-secciones .barra span{display:block;height:100%;background:var(--route);transition:width .5s}
 .envivo-secciones .mono{text-align:right;font-variant-numeric:tabular-nums}
+
+/* ---------- App instalada en el teléfono: nada tocable bajo la hora, la cámara o la barra de inicio ---------- */
+.vidrio .site-header,.acceso .site-header{top:calc(12px + var(--borde-sup));margin-top:calc(12px + var(--borde-sup))}
+/* Franja sólida tras la hora: al desplazar, el contenido no se mezcla con ella. */
+body::before{content:"";position:fixed;inset:0 0 auto;height:var(--borde-sup);z-index:1001;background:#08447f;pointer-events:none}
+body:has(.acceso)::before{background:#050f1f}
+.chatbot-toggle{bottom:calc(22px + var(--borde-inf) + var(--aviso-cookies, 0px))}
+.chatbot-panel{bottom:calc(90px + var(--borde-inf) + var(--aviso-cookies, 0px));max-height:min(500px,calc(100dvh - 140px - var(--borde-sup) - var(--borde-inf)))}
+.cookie-notice{bottom:calc(16px + var(--borde-inf))}
+@media (max-width:900px){.vidrio .site-footer{padding-bottom:calc(20px + var(--borde-inf))}}
+/* En pantallas angostas el rol se montaba sobre la marca; el título de la página ya lo dice. */
+@media (max-width:480px){.site-header .role-pill{display:none}}
