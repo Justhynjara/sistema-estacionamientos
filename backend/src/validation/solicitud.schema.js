@@ -40,12 +40,27 @@ export const crearSolicitudSchema = z.object({
 
 export const revisarSolicitudSchema = z.object({
   estado: z.enum(['APROBADA', 'RECHAZADA'], { message: 'El estado debe ser APROBADA o RECHAZADA' }),
-  comentario: z.string().trim().max(1000, 'El comentario no puede superar 1000 caracteres').optional().nullable()
+  comentario: z.string().trim().max(1000, 'El comentario no puede superar 1000 caracteres').optional().nullable(),
+  // Cuenta del dueño al aprobar: false para no crearla; si se omite, se usan los datos del postulante.
+  cuenta: z.union([
+    z.literal(false),
+    z.object({
+      nombre: z.string().trim().min(2, 'Nombre muy corto').max(120),
+      email: z.string().trim().toLowerCase().max(180, 'Email demasiado largo').email('Email inválido')
+    })
+  ]).optional()
 // Un rechazo sin motivo deja al solicitante sin saber qué corregir: el comentario es obligatorio.
 }).refine(d => d.estado !== 'RECHAZADA' || !!d.comentario, {
   message: 'Indica el motivo del rechazo para el solicitante',
   path: ['comentario']
 });
+
+// El cupo máximo lo aprueba el admin. La ubicación solo hace falta si la postulación no la trae.
+export const habilitarEstacionamientoSchema = z.object({
+  cupo_maximo: z.number().int('Debe ser un número entero').positive('Debe ser mayor a 0').max(100000, 'El cupo máximo no puede superar 100.000'),
+  latitud: z.number().min(-90).max(90).optional(),
+  longitud: z.number().min(-180).max(180).optional()
+}).refine(d => (d.latitud === undefined) === (d.longitud === undefined), { message: 'Indica latitud y longitud juntas', path: ['latitud'] });
 
 export const listSolicitudesQuerySchema = z.object({
   estado: z.enum(['PENDIENTE', 'APROBADA', 'RECHAZADA', 'PROCESADA'], { message: 'Estado de solicitud inválido' }).optional()

@@ -5,8 +5,10 @@ import { roles } from '../middleware/role.middleware.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.middleware.js';
 import { solicitudLimiter } from '../middleware/rateLimit.middleware.js';
 import { logger } from '../config/logger.js';
-import { crearSolicitud, listSolicitudes, getSolicitud, revisarSolicitud, marcarProcesada } from '../services/solicitud.service.js';
-import { crearSolicitudSchema, revisarSolicitudSchema, listSolicitudesQuerySchema } from '../validation/solicitud.schema.js';
+import { crearSolicitud, listSolicitudes, getSolicitud, revisarSolicitud, marcarProcesada, habilitarEstacionamiento } from '../services/solicitud.service.js';
+import { notificarRevision } from '../services/notificacionSolicitud.service.js';
+import { enviarInvitacion } from '../services/invitacion.service.js';
+import { crearSolicitudSchema, revisarSolicitudSchema, listSolicitudesQuerySchema, habilitarEstacionamientoSchema } from '../validation/solicitud.schema.js';
 import { idParamSchema } from '../validation/common.schema.js';
 
 const r = Router();
@@ -33,9 +35,29 @@ r.get('/:id', auth, roles('SOPORTE', 'ADMIN'), validateParams(idParamSchema), as
   catch(e){responderErrorNegocio(res,e,404);}
 });
 
-// Soporte valida los requisitos y aprueba o rechaza la postulación.
+// Soporte valida los requisitos y aprueba o rechaza la postulación. Al aprobar puede crear o asignar
+// la cuenta del dueño. Después se avisa por correo: primero el resultado y luego, si corresponde, el enlace para
+// activar la cuenta. Los correos van después de guardar: si fallan, la revisión no se pierde y la
+// respuesta lo informa para que soporte avise por otro medio.
 r.patch('/:id/revision', auth, roles('SOPORTE'), validateParams(idParamSchema), validateBody(revisarSolicitudSchema), async (req, res) => {
-  try { res.json(await revisarSolicitud(req.params.id, req.body.estado, req.body.comentario, req.user.id)); }
+  let resultado;
+  try {
+    const { cuenta } = req.body;
+    // Sin indicación, la cuenta se crea con los datos del postulante (getSolicitud valida que exista).
+    const destino = req.body.estado !== 'APROBADA' || cuenta === false ? null
+      : cuenta ?? await getSolicitud(req.params.id).then(s => ({ nombre: s.nombre_solicitante, email: s.email }));
+    resultado = await revisarSolicitud(req.params.id, req.body.estado, req.body.comentario, req.user.id, destino);
+  }
+  catch(e){ return responderErrorNegocio(res,e); }
+  const { solicitud, cuenta, usuario } = resultado;
+  const notificacion = await notificarRevision(solicitud, solicitud.estado, solicitud.comentario_soporte, cuenta);
+  const invitacion = usuario && (cuenta === 'creada' || cuenta === 'pendiente') ? await enviarInvitacion(usuario) : null;
+  res.json({ id: solicitud.id, estado: solicitud.estado, comentario_soporte: solicitud.comentario_soporte, cuenta, notificacion, invitacion });
+});
+
+// Admin registra el estacionamiento de una postulación aprobada y la deja procesada.
+r.post('/:id/estacionamiento', auth, roles('ADMIN'), validateParams(idParamSchema), validateBody(habilitarEstacionamientoSchema), async (req, res) => {
+  try { res.status(201).json(await habilitarEstacionamiento(req.params.id, req.body, req.user.id)); }
   catch(e){responderErrorNegocio(res,e);}
 });
 

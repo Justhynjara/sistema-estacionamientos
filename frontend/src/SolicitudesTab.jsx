@@ -2,16 +2,40 @@ import { useEffect, useState } from 'react';
 import { api } from './services/api.js';
 import { formatTarifa } from './utils/tarifa.js';
 import Icon from './Icon.jsx';
+import LocationPicker from './LocationPicker.jsx';
 
 const ESTADO_LABEL = {
   PENDIENTE: { texto: 'Pendiente de soporte', cls: 'info' },
-  APROBADA: { texto: 'Aprobada — falta crear acceso', cls: 'ok' },
+  APROBADA: { texto: 'Aprobada — falta el estacionamiento', cls: 'ok' },
   RECHAZADA: { texto: 'Rechazada', cls: 'off' },
   PROCESADA: { texto: 'Procesada', cls: 'ok' }
 };
 
-function DetalleSolicitud({ s, onCerrar, onProcesar, procesando }) {
+function DetalleSolicitud({ s, onCerrar, onProcesar, procesando, onHabilitado }) {
   const [detalle, setDetalle] = useState(null);
+  const [cupo, setCupo] = useState(String(s.cupo_estimado ?? ''));
+  const [ubicacion, setUbicacion] = useState(null);
+  const [creando, setCreando] = useState(false);
+  const [error, setError] = useState('');
+  const sinUbicacion = s.latitud == null || s.longitud == null;
+
+  // El admin solo registra el estacionamiento: la cuenta del dueño ya la designó soporte al aprobar.
+  async function habilitar(e) {
+    e.preventDefault();
+    setError('');
+    const cupoMaximo = Number(cupo);
+    if (!Number.isInteger(cupoMaximo) || cupoMaximo < 1) { setError('El cupo máximo debe ser un entero mayor a 0.'); return; }
+    if (sinUbicacion && !ubicacion) { setError('Marca la ubicación del estacionamiento en el mapa.'); return; }
+    setCreando(true);
+    try {
+      const body = { cupo_maximo: cupoMaximo };
+      if (sinUbicacion) { body.latitud = ubicacion.lat; body.longitud = ubicacion.lng; }
+      await api.post(`/solicitudes/${s.id}/estacionamiento`, body);
+      onHabilitado();
+    } catch (err) {
+      setError(err.response?.data?.detalles?.[0]?.mensaje || err.response?.data?.error || 'No se pudo crear el estacionamiento');
+    } finally { setCreando(false); }
+  }
 
   useEffect(() => {
     api.get(`/solicitudes/${s.id}`).then(r => setDetalle(r.data));
@@ -35,12 +59,36 @@ function DetalleSolicitud({ s, onCerrar, onProcesar, procesando }) {
           ))}
         </div>
       )}
+      {s.estado !== 'PENDIENTE' && s.estado !== 'RECHAZADA' && (
+        <p><strong>Cuenta del dueño:</strong>{' '}
+          {s.cliente_id
+            ? <>{s.cliente_email} <span className={'badge ' + (s.cuenta_activada ? 'ok' : 'info')}>{s.cuenta_activada ? 'Activada' : 'Pendiente de activar'}</span></>
+            : 'Sin cuenta asignada: se usará la del correo del postulante si ya es dueño; si no, créala en Usuarios.'}
+        </p>
+      )}
       {s.estado === 'APROBADA' && (
-        <div className="row-form" style={{ marginTop: 12 }}>
-          <button type="button" disabled={procesando} onClick={() => onProcesar(s.id)}>
-            {procesando ? <span className="spinner" /> : <Icon name="check" />}Marcar como procesada (ya creé el usuario y el estacionamiento)
-          </button>
-        </div>
+        <>
+          {sinUbicacion && (
+            <div style={{ marginTop: 12 }}>
+              <p className="small" style={{ fontWeight: 600 }}>La postulación no trae ubicación: márcala en el mapa.</p>
+              <LocationPicker value={ubicacion} onChange={setUbicacion} />
+            </div>
+          )}
+          <form className="row-form" style={{ marginTop: 12 }} onSubmit={habilitar}>
+            <label className="small" htmlFor={`cupo-${s.id}`}>Cupo máximo aprobado</label>
+            <input id={`cupo-${s.id}`} type="number" min="1" max="100000" step="1" value={cupo} onChange={e => setCupo(e.target.value)} style={{ maxWidth: 120 }} />
+            <button type="submit" disabled={creando}>
+              {creando ? <span className="spinner" /> : <Icon name="check" />}Crear estacionamiento y cerrar solicitud
+            </button>
+          </form>
+          {error && <p className="badge off" role="alert">{error}</p>}
+          <p className="muted small" style={{ marginTop: 10 }}>
+            ¿Ya lo creaste a mano?{' '}
+            <button type="button" className="secondary small" disabled={procesando} onClick={() => onProcesar(s.id)}>
+              {procesando ? <span className="spinner" /> : null}Marcar como procesada
+            </button>
+          </p>
+        </>
       )}
     </div>
   );
@@ -72,8 +120,8 @@ export default function SolicitudesTab() {
       <div className="card">
         <h3>Solicitudes de nuevos clientes</h3>
         <p className="lead">
-          Cuando soporte aprueba una postulación, aparece aquí. Crea el usuario (pestaña Usuarios) y registra el estacionamiento
-          (pestaña Estacionamientos) con los datos de la solicitud, y luego márcala como procesada.
+          Cuando soporte aprueba una postulación, aparece aquí con la cuenta del dueño ya creada. Revisa los datos,
+          fija el cupo máximo y crea el estacionamiento: la solicitud queda procesada.
         </p>
         <div className="row-form">
           <select value={filtro} onChange={e => setFiltro(e.target.value)} aria-label="Filtrar por estado">
@@ -87,7 +135,8 @@ export default function SolicitudesTab() {
       </div>
 
       {seleccionada && (
-        <DetalleSolicitud s={seleccionada} onCerrar={() => setSeleccionada(null)} onProcesar={procesar} procesando={procesando} />
+        <DetalleSolicitud key={seleccionada.id} s={seleccionada} onCerrar={() => setSeleccionada(null)} onProcesar={procesar} procesando={procesando}
+          onHabilitado={() => { setSeleccionada(null); cargar(); }} />
       )}
 
       <div className="table-wrap">
