@@ -30,6 +30,23 @@ describe('auth', () => {
     assert.equal(res.status, 409);
   });
 
+  test('rechaza el mismo email escrito con mayúsculas y espacios', async () => {
+    const res = await request(app).post('/api/auth/register').send({ nombre: 'Otro', email: `  ${email.toUpperCase()}  `, password });
+    assert.equal(res.status, 409);
+  });
+
+  test('la base de datos no acepta un correo con mayúsculas ni un duplicado escrito distinto', async () => {
+    // Fuera de la API (por ejemplo, un INSERT manual) la base igual debe proteger la regla.
+    await assert.rejects(
+      pool.query(`INSERT INTO usuarios(nombre,email,password_hash,rol) VALUES('x',$1,'h','USUARIO')`, [email.toUpperCase()]),
+      { code: '23514' }
+    );
+    await assert.rejects(
+      pool.query(`INSERT INTO usuarios(nombre,email,password_hash,rol) VALUES('x',$1,'h','USUARIO')`, [` ${email}`]),
+      { code: '23514' }
+    );
+  });
+
   test('rechaza login con contraseña incorrecta', async () => {
     const res = await request(app).post('/api/auth/login').send({ email, password: 'incorrecta123' });
     assert.equal(res.status, 401);
