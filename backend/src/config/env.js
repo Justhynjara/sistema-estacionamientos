@@ -19,6 +19,15 @@ export const env = {
     ? process.env.CLIENT_URL.split(',').map(s => s.trim())
     : defaultClientUrls,
   frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
+  // Datos de Estacionados como contraparte del contrato con los dueños. El contrato (y el bloqueo de
+  // los dueños que no lo han firmado) se activa solo cuando los cuatro están definidos: así nadie
+  // firma un contrato con la contraparte "por completar". Ver contratoActivo().
+  empresa: {
+    nombre: (process.env.EMPRESA_NOMBRE || '').trim(),
+    rut: (process.env.EMPRESA_RUT || '').trim(),
+    domicilio: (process.env.EMPRESA_DOMICILIO || '').trim(),
+    comuna: (process.env.EMPRESA_COMUNA || '').trim()
+  },
   smtp: {
     host: process.env.SMTP_HOST || '',
     port: Number(process.env.SMTP_PORT || 587),
@@ -36,6 +45,11 @@ export const env = {
     returnUrl: process.env.WEBPAY_RETURN_URL || 'http://localhost:3000/api/payments/webpay/return'
   }
 };
+
+export function contratoActivo(e = env) {
+  const { nombre, rut, domicilio, comuna } = e.empresa;
+  return Boolean(nombre && rut && domicilio && comuna);
+}
 
 // Varios valores tienen un valor por defecto cómodo para desarrollo (JWT_SECRET cae a 'dev_secret',
 // la base no tiene URL, etc.). En producción esos defaults son peligrosos: con 'dev_secret', que

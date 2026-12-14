@@ -26,7 +26,8 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 const IP_VALIDA = /^[0-9a-fA-F:.]+$/;
 const PROXY_RENDER = /^74\.220\.48\.\d{1,3}$/;
 
-export function realIp(req) {
+// IP real y exacta del cliente (sin agrupar), por ejemplo para dejar constancia de una firma.
+export function ipCliente(req) {
   const cf = req.headers['cf-connecting-ip'];
   let ip = (typeof cf === 'string' && IP_VALIDA.test(cf)) ? cf : req.ip;
   const xff = req.headers['x-forwarded-for'];
@@ -35,7 +36,13 @@ export function realIp(req) {
     const i = saltos.lastIndexOf(cf);
     if (i >= 3 && IP_VALIDA.test(saltos[i - 3])) ip = saltos[i - 3];
   }
-  return ipKeyGenerator(ip);
+  return ip;
+}
+
+// Para el límite de intentos se agrupan las IPv6 por bloque (ipKeyGenerator), porque una sola
+// persona suele tener muchas direcciones del mismo bloque.
+export function realIp(req) {
+  return ipKeyGenerator(ipCliente(req));
 }
 
 export const authLimiter = rateLimit({

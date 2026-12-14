@@ -12,8 +12,11 @@ export function resumenRevision(r, emailCuenta) {
   if (r.cuenta === 'pendiente') partes.push(`${emailCuenta} ya tenía una cuenta de dueño sin activar.`);
   if (r.cuenta === 'existente') partes.push(`Se asignó a la cuenta de dueño de ${emailCuenta}.`);
   if (r.cuenta === 'conflicto') partes.push(`${emailCuenta} pertenece a otro tipo de cuenta: no se creó la cuenta. Avísale al administrador.`);
-  if (r.invitacion === 'enviada') partes.push('Se envió el enlace de activación.');
-  if (r.invitacion === 'fallida') partes.push('No se pudo enviar el enlace de activación: el administrador puede reenviarlo desde Usuarios.');
+  const envio = r.tipoEnvio === 'contrato' ? 'el contrato' : 'el enlace de activación';
+  if (r.invitacion === 'enviada') partes.push(r.tipoEnvio === 'contrato'
+    ? 'Se envió el contrato: al firmarlo, recibirá el enlace de activación.'
+    : 'Se envió el enlace de activación.');
+  if (r.invitacion === 'fallida') partes.push(`No se pudo enviar ${envio}: el administrador puede reenviarlo desde Usuarios.`);
   if (r.notificacion === 'enviada') partes.push('Se avisó al postulante por correo.');
   if (r.notificacion === 'fallida') partes.push('No se pudo enviar el correo al postulante: avísale por teléfono.');
   if (r.notificacion === 'simulada') partes.push('El correo no está configurado: avísale al postulante por otro medio.');
@@ -108,7 +111,7 @@ function RevisionSolicitud({ id, onRevisado }) {
             <legend className="small" style={{ fontWeight: 600, padding: '0 6px' }}>Cuenta del dueño (al aprobar)</legend>
             <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
               <input type="checkbox" checked={crearCuenta} onChange={e => setCrearCuenta(e.target.checked)} />
-              Crear o asignar la cuenta del dueño y enviarle el enlace de activación
+              Crear o asignar la cuenta del dueño y enviarle el acceso (el contrato, si corresponde)
             </label>
             {crearCuenta && (
               <div className="row-form">

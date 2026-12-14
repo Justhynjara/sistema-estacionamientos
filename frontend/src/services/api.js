@@ -42,6 +42,10 @@ api.interceptors.response.use(
     if(err.response?.status===403 && err.response?.data?.code==='PASSWORD_CHANGE_REQUIRED'){
       window.dispatchEvent(new Event('auth:must-change-password'));
     }
+    // Dueño sin el contrato vigente firmado: la app muestra la pantalla de firma.
+    if(err.response?.status===403 && err.response?.data?.code==='CONTRACT_REQUIRED'){
+      window.dispatchEvent(new Event('auth:contract-required'));
+    }
     return Promise.reject(err);
   }
 );

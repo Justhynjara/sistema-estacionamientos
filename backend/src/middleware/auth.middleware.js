@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { pool } from '../config/database.js';
 import { COOKIE_NAME } from '../utils/sessionCookie.js';
+import { contratoPendiente } from '../services/contrato.service.js';
 
 // El navegador (web) manda el token en una cookie httpOnly: JavaScript nunca puede leerla, así que
 // un XSS ya no puede robarla con algo tan simple como `fetch(atacante, {body: localStorage.token})`
@@ -39,6 +40,11 @@ export async function auth(req,res,next){
   if(req.user.debeCambiarPassword && !RUTAS_PERMITIDAS.has(`${req.baseUrl}${req.path}`))
     return res.status(403).json({error:'Debes cambiar tu contraseña antes de continuar',code:'PASSWORD_CHANGE_REQUIRED'});
 
+  // Dueño (CLIENTE) que no ha firmado la versión vigente del contrato: igual que el cambio de clave,
+  // se bloquea en el servidor todo salvo ver su perfil y leer/firmar el contrato.
+  if(!RUTAS_SIN_CONTRATO.has(`${req.baseUrl}${req.path}`) && await contratoPendiente(req.user))
+    return res.status(403).json({error:'Debes firmar el contrato antes de continuar',code:'CONTRACT_REQUIRED'});
+
   next();
 }
 
@@ -49,3 +55,4 @@ export function versionPassword(usuario){
 }
 
 const RUTAS_PERMITIDAS = new Set(['/api/auth/me','/api/auth/change-password']);
+const RUTAS_SIN_CONTRATO = new Set([...RUTAS_PERMITIDAS,'/api/contratos/mio','/api/contratos/mio/firmar']);

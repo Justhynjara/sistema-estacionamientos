@@ -203,7 +203,9 @@ function CrearUsuarioForm({ reloadUsers }) {
       } else if (r.data?.invitacion === 'simulada') {
         setAviso(`Usuario creado. El correo no está configurado en este servidor: el enlace de activación quedó en el log del backend.`);
       } else {
-        setAviso(`Usuario creado. Enviamos un enlace de activación a ${email} para que defina su contraseña.`);
+        setAviso(r.data?.tipoEnvio === 'contrato'
+          ? `Usuario creado. Enviamos el contrato a ${email}: al firmarlo recibirá el enlace para definir su contraseña.`
+          : `Usuario creado. Enviamos un enlace de activación a ${email} para que defina su contraseña.`);
       }
       setForm(initialForm);
       reloadUsers();
@@ -274,7 +276,7 @@ function UsersTab({ users, reloadUsers, currentUserId }) {
     setReenvios(r => ({ ...r, [u.id]: 'enviando' }));
     try {
       const r = await api.post(`/admin/users/${u.id}/invitacion`);
-      setReenvios(s => ({ ...s, [u.id]: r.data?.invitacion === 'fallida' ? 'No se pudo enviar el correo' : 'Invitación reenviada' }));
+      setReenvios(s => ({ ...s, [u.id]: r.data?.invitacion === 'fallida' ? 'No se pudo enviar el correo' : r.data?.tipoEnvio === 'contrato' ? 'Contrato reenviado' : 'Invitación reenviada' }));
     } catch (err) {
       setReenvios(s => ({ ...s, [u.id]: err.response?.data?.error || 'No se pudo reenviar' }));
     }

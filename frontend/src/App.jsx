@@ -8,6 +8,7 @@ import BuscarCercanos from './BuscarCercanos.jsx';
 import ChatBot from './ChatBot.jsx';
 import SolicitudClienteForm from './SolicitudClienteForm.jsx';
 import SoportePanel from './SoportePanel.jsx';
+import FirmaContrato from './FirmaContrato.jsx';
 import TicketPublico from './TicketPublico.jsx';
 import EscanearTicket from './EscanearTicket.jsx';
 import LegalPage from './legal/LegalPage.jsx';
@@ -93,7 +94,7 @@ function Login({onLogin,onCancel,onForgot}){
     setPaso(true);
     const reducido=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     await new Promise(ok=>setTimeout(ok,reducido?0:650));
-    onLogin({...data.user,debeCambiarPassword:data.debeCambiarPassword});
+    onLogin({...data.user,debeCambiarPassword:data.debeCambiarPassword,contratoPendiente:data.contratoPendiente});
   }
 
   async function submit(e){
@@ -306,6 +307,7 @@ function App(){
  const [showLogin,setShowLogin]=useState(false);
  const [authView,setAuthView]=useState('login');
  const [resetToken,setResetToken]=useState(null);
+ const [contratoToken,setContratoToken]=useState(null);
  const [pago,setPago]=useState(null);
  const [reservaCodigo,setReservaCodigo]=useState(null);
  // El formulario de postulación vive en la URL (?postular): así el botón "atrás" lo cierra en vez de
@@ -365,12 +367,14 @@ function App(){
  useEffect(()=>{
    const params=new URLSearchParams(window.location.search);
    const reset=params.get('reset');
+   const contrato=params.get('contrato');
    const pagoEstado=params.get('pago');
    const reserva=params.get('reserva');
    const ticket=params.get('ticket');
    const legal=params.get('legal');
    if(ticket) setTicketCodigo(ticket);
    if(reset) setResetToken(reset);
+   if(contrato) setContratoToken(contrato);
    if(pagoEstado) setPago({estado:pagoEstado, monto:params.get('monto'), orden:params.get('orden')});
    if(reserva) setReservaCodigo(reserva);
    if(['privacidad','terminos','cookies'].includes(legal)) setLegalPage(legal);
@@ -379,7 +383,7 @@ function App(){
      if(reserva) localStorage.setItem(CLAVE_ULTIMA_RESERVA,reserva);
      else { const guardada=localStorage.getItem(CLAVE_ULTIMA_RESERVA); if(guardada && !ticket) setReservaCodigo(guardada); }
    }catch{ /* sin almacenamiento local: solo se pierde el respaldo */ }
-   if(reset || pagoEstado || reserva){
+   if(reset || contrato || pagoEstado || reserva){
      const url=new URL(window.location.href);
      url.search='';
      if(ticket) url.searchParams.set('ticket',ticket);
@@ -412,6 +416,13 @@ function App(){
 
  // Si cualquier petición choca con el bloqueo de cambio obligatorio (403), se marca al usuario para
  // que caiga en esa pantalla, aunque el estado local no tuviera la marca todavía.
+ // Lo mismo con el contrato de los dueños: un 403 CONTRACT_REQUIRED lleva a la pantalla de firma.
+ useEffect(()=>{
+   const onContrato=()=>setUser(u=>u?{...u,contratoPendiente:true}:u);
+   window.addEventListener('auth:contract-required',onContrato);
+   return ()=>window.removeEventListener('auth:contract-required',onContrato);
+ },[]);
+
  useEffect(()=>{
    const onMustChange=()=>setUser(u=>u?{...u,debeCambiarPassword:true}:u);
    window.addEventListener('auth:must-change-password',onMustChange);
@@ -446,6 +457,16 @@ function App(){
      onListo={()=>setUser(u=>({...u,debeCambiarPassword:false}))}
      onSalir={salir}
    />;
+ }
+
+ // Dueño que aún no firma el contrato vigente: el backend le bloquea todo lo demás.
+ if(user?.contratoPendiente){
+   return <FirmaContrato onListo={()=>setUser(u=>({...u,contratoPendiente:false}))} onSalir={salir}/>;
+ }
+
+ // Enlace del contrato que llega en el correo de aprobación (sin sesión).
+ if(contratoToken && !user){
+   return <FirmaContrato token={contratoToken}/>;
  }
 
  if(resetToken){

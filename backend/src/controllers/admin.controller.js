@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { enviarInvitacion } from '../services/invitacion.service.js';
+import { invitarCuenta } from '../services/contrato.service.js';
 import { desactivarMfa } from '../services/mfa.service.js';
 import { presencia } from '../services/presencia.service.js';
 import { pool } from '../config/database.js';
@@ -47,8 +47,8 @@ export async function createUser(req, res) {
     throw err;
   }
   await registrarAuditoria(req.user.id, 'usuario.crear', 'usuario', r.rows[0].id, { email, rol });
-  const invitacion = await enviarInvitacion(r.rows[0]);
-  res.status(201).json({ ...r.rows[0], invitacion });
+  const envio = await invitarCuenta(r.rows[0]);
+  res.status(201).json({ ...r.rows[0], ...envio });
 }
 
 // Reenvía el enlace de activación (correo perdido, vencido o que falló al enviarse). Solo para
@@ -59,9 +59,9 @@ export async function reenviarInvitacion(req, res) {
   const u = r.rows[0];
   if (!u.activo) return res.status(409).json({ error: 'La cuenta está desactivada. Actívala antes de reenviar la invitación.' });
   if (!u.debe_cambiar_password) return res.status(409).json({ error: 'Esta cuenta ya fue activada. Si olvidó su contraseña, puede recuperarla desde el inicio de sesión.' });
-  const invitacion = await enviarInvitacion(u);
-  await registrarAuditoria(req.user.id, 'usuario.invitar', 'usuario', u.id, { email: u.email, invitacion });
-  res.json({ invitacion });
+  const { tipoEnvio, invitacion } = await invitarCuenta(u);
+  await registrarAuditoria(req.user.id, 'usuario.invitar', 'usuario', u.id, { email: u.email, invitacion, tipoEnvio });
+  res.json({ invitacion, tipoEnvio });
 }
 
 export async function updateUserStatus(req, res) {

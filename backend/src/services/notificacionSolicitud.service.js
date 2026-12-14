@@ -1,4 +1,4 @@
-import { env } from '../config/env.js';
+import { env, contratoActivo } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { sendMail } from '../utils/mailer.js';
 import { escapeHtml } from '../utils/html.js';
@@ -18,6 +18,14 @@ const SIGUIENTE_PASO = {
   conflicto: 'Este correo ya está registrado con otro tipo de cuenta. Nuestro equipo te contactará para habilitar tu acceso.'
 };
 
+// Con el contrato de dueños activo, la activación llega después de firmarlo.
+const SIGUIENTE_PASO_CONTRATO = {
+  creada: 'Creamos tu cuenta de dueño. En un correo aparte te llegará el contrato de uso de la plataforma: apenas lo firmes, recibirás el enlace para activar tu cuenta y definir tu contraseña.',
+  pendiente: 'Ya tienes una cuenta de dueño sin activar. En un correo aparte te llegará el contrato de uso de la plataforma: apenas lo firmes, recibirás el enlace para activarla.',
+  existente: 'Ya tienes una cuenta de dueño activa: ingresa con tu correo. Si aún no firmas el contrato de uso de la plataforma, lo verás al iniciar sesión. Verás el estacionamiento en tu panel cuando lo habilitemos.'
+};
+const siguientePaso = cuenta => (contratoActivo() && SIGUIENTE_PASO_CONTRATO[cuenta]) || SIGUIENTE_PASO[cuenta] || SIGUIENTE_PASO.creada;
+
 function cuerpo({ nombre_solicitante, nombre_establecimiento }, estado, comentario, cuenta) {
   const nombre = escapeHtml(nombre_solicitante);
   const recinto = escapeHtml(nombre_establecimiento);
@@ -26,7 +34,7 @@ function cuerpo({ nombre_solicitante, nombre_establecimiento }, estado, comentar
     return `<p>Hola ${nombre},</p>
 <p>Revisamos la postulación de <strong>${recinto}</strong> y fue <strong>aprobada</strong>.</p>
 ${nota ? `<p>Comentario de nuestro equipo: ${nota}</p>` : ''}
-<p>${SIGUIENTE_PASO[cuenta] || SIGUIENTE_PASO.creada}</p>
+<p>${siguientePaso(cuenta)}</p>
 <p>Nunca te pediremos tu contraseña por correo ni por teléfono.</p>`;
   }
   return `<p>Hola ${nombre},</p>

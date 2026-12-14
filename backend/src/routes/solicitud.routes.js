@@ -7,7 +7,7 @@ import { solicitudLimiter } from '../middleware/rateLimit.middleware.js';
 import { logger } from '../config/logger.js';
 import { crearSolicitud, listSolicitudes, getSolicitud, revisarSolicitud, marcarProcesada, habilitarEstacionamiento } from '../services/solicitud.service.js';
 import { notificarRevision } from '../services/notificacionSolicitud.service.js';
-import { enviarInvitacion } from '../services/invitacion.service.js';
+import { invitarCuenta } from '../services/contrato.service.js';
 import { crearSolicitudSchema, revisarSolicitudSchema, listSolicitudesQuerySchema, habilitarEstacionamientoSchema } from '../validation/solicitud.schema.js';
 import { idParamSchema } from '../validation/common.schema.js';
 
@@ -51,8 +51,9 @@ r.patch('/:id/revision', auth, roles('SOPORTE'), validateParams(idParamSchema), 
   catch(e){ return responderErrorNegocio(res,e); }
   const { solicitud, cuenta, usuario } = resultado;
   const notificacion = await notificarRevision(solicitud, solicitud.estado, solicitud.comentario_soporte, cuenta);
-  const invitacion = usuario && (cuenta === 'creada' || cuenta === 'pendiente') ? await enviarInvitacion(usuario) : null;
-  res.json({ id: solicitud.id, estado: solicitud.estado, comentario_soporte: solicitud.comentario_soporte, cuenta, notificacion, invitacion });
+  // Dueño sin contrato firmado: primero recibe el contrato; el enlace de activación llega al firmarlo.
+  const envio = usuario && (cuenta === 'creada' || cuenta === 'pendiente') ? await invitarCuenta(usuario, solicitud.id) : { tipoEnvio: null, invitacion: null };
+  res.json({ id: solicitud.id, estado: solicitud.estado, comentario_soporte: solicitud.comentario_soporte, cuenta, notificacion, ...envio });
 });
 
 // Admin registra el estacionamiento de una postulación aprobada y la deja procesada.

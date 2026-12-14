@@ -17,6 +17,7 @@ export default function PrivacyPolicy() {
       <ul>
         <li><strong>Si buscas o reservas un cupo:</strong> ningún dato de cuenta — puedes usar esta función sin registrarte. Si reservas, guardamos la patente del vehículo (si la ingresas) y el registro del micropago de $100 CLP.</li>
         <li><strong>Si eres dueño de un estacionamiento, administrador o del equipo de soporte:</strong> nombre, email y una versión cifrada (no reversible) de tu contraseña — nunca guardamos la contraseña en texto plano.</li>
+        <li><strong>Si firmas el contrato de dueño de estacionamiento:</strong> tu nombre completo, tu RUT y, si firmas por una empresa, su razón social y RUT, junto con la fecha y la hora de la firma, la dirección IP y el navegador desde el que firmaste, y el texto exacto que aceptaste. Son la prueba de que el contrato se celebró.</li>
         <li><strong>Tickets de estacionamiento:</strong> patente (opcional), hora de entrada y salida, monto cobrado y método de pago. El pago en sí (efectivo o tarjeta) lo recibe directamente el dueño del estacionamiento en su propio POS; nosotros no lo procesamos ni vemos el número de tu tarjeta.</li>
         <li><strong>Si postulas tu estacionamiento:</strong> tu nombre, email, teléfono (opcional), la dirección y coordenadas del lugar, y las fotos que adjuntes.</li>
         <li><strong>Ubicación:</strong> si aceptas el permiso de geolocalización de tu navegador para buscar estacionamientos cercanos, esas coordenadas se usan solo para esa búsqueda puntual y no quedan guardadas en nuestros servidores.</li>
@@ -30,6 +31,7 @@ export default function PrivacyPolicy() {
         <li>Permitirte crear tickets, reservas y postulaciones.</li>
         <li>Que el dueño de un estacionamiento pueda cobrar y llevar su propio historial.</li>
         <li>Enviarte el enlace para recuperar tu contraseña, si lo pides.</li>
+        <li>Si eres dueño de un estacionamiento, celebrar el contrato de uso de la plataforma, enviarte su copia y poder acreditarlo ante un reclamo.</li>
         <li>Prevenir fraude (por ejemplo, reservas falsas) y mantener la seguridad de la plataforma.</li>
         <li>Cumplir obligaciones legales cuando corresponda.</li>
       </ul>
@@ -40,7 +42,7 @@ export default function PrivacyPolicy() {
       <ul>
         <li><strong>Transbank (Webpay Plus):</strong> procesa el micropago de $100 CLP de las reservas. Tu número de tarjeta va directo a Transbank; nunca pasa por nuestros servidores.</li>
         <li><strong>Render y Neon:</strong> alojan la aplicación y la base de datos.</li>
-        <li><strong>Un proveedor de correo (SMTP):</strong> cuando esté activo, envía el correo de recuperación de contraseña a quien lo solicite.</li>
+        <li><strong>Brevo (proveedor de correo SMTP):</strong> envía los correos del sistema: activación de cuentas, recuperación de contraseña, respuesta a las postulaciones y el contrato de los dueños con su copia firmada.</li>
         <li><strong>OpenStreetMap:</strong> entrega las imágenes del mapa. Al cargarlas, tu navegador le revela tu dirección IP a ese servicio, como con cualquier mapa incrustado.</li>
         <li><strong>Nominatim (OpenStreetMap):</strong> convierte en coordenadas las direcciones que escribes en "Desde", "Hacia" o en la postulación. Tu navegador le envía directamente ese texto y tu dirección IP.</li>
         <li><strong>OSRM (project-osrm.org):</strong> calcula la ruta y el tiempo en auto. Tu navegador le envía las coordenadas de tu partida y del estacionamiento elegido, junto con tu dirección IP.</li>
@@ -52,7 +54,9 @@ export default function PrivacyPolicy() {
         Mientras tu cuenta o la relación con la plataforma esté activa, y después por el tiempo que exija
         la ley o que sea razonable para resolver disputas o cumplir obligaciones tributarias. Un
         administrador puede eliminar una cuenta desde el panel; al hacerlo, el registro de auditoría
-        que esa persona haya generado se conserva, pero sin vincularlo ya a su identidad.
+        que esa persona haya generado se conserva, pero sin vincularlo ya a su identidad. Los contratos
+        firmados por los dueños se conservan aunque se elimine la cuenta, durante el plazo en que
+        puedan servir como prueba ante un reclamo.
       </p>
 
       <h3>5. Tus derechos</h3>

@@ -82,5 +82,6 @@ describe('resumenRevision', () => {
     expect(resumenRevision({ estado: 'APROBADA', cuenta: 'conflicto', notificacion: 'enviada', invitacion: null }, 'x@x.cl').problema).toBe(true);
     expect(resumenRevision({ estado: 'RECHAZADA', cuenta: null, notificacion: 'fallida', invitacion: null }, '').texto).toMatch(/avísale por teléfono/);
     expect(resumenRevision({ estado: 'APROBADA', cuenta: 'existente', notificacion: 'enviada', invitacion: null }, 'x@x.cl').problema).toBe(false);
+    expect(resumenRevision({ estado: 'APROBADA', cuenta: 'creada', notificacion: 'enviada', invitacion: 'enviada', tipoEnvio: 'contrato' }, 'x@x.cl').texto).toMatch(/Se envió el contrato: al firmarlo, recibirá el enlace de activación/);
   });
 });
