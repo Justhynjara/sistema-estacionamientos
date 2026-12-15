@@ -164,4 +164,11 @@ describe('AdminPanel — verificación en dos pasos', () => {
     await user.click(within(fila).getByRole('button', { name: /restablecer 2 pasos/i }));
     expect(api.post).toHaveBeenCalledWith('/admin/users/m/mfa/restablecer');
   });
+
+  test('tiene la pestaña Liquidaciones', async () => {
+    const user = userEvent.setup();
+    render(<AdminPanel user={{ id: 'yo', rol: 'ADMIN' }} />);
+    await user.click(screen.getByRole('tab', { name: /liquidaciones/i }));
+    expect(await screen.findByRole('heading', { name: /liquidaciones mensuales/i })).toBeInTheDocument();
+  });
 });

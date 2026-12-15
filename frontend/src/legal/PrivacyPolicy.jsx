@@ -40,7 +40,7 @@ export default function PrivacyPolicy() {
       <h3>3. Con quién los compartimos</h3>
       <p>Algunos proveedores externos participan en partes puntuales del servicio, cada uno con la información mínima que su función requiere:</p>
       <ul>
-        <li><strong>Transbank (Webpay Plus):</strong> procesa el micropago de $100 CLP de las reservas. Tu número de tarjeta va directo a Transbank; nunca pasa por nuestros servidores.</li>
+        <li><strong>Transbank (Webpay Plus):</strong> procesa el micropago de $100 CLP de las reservas y el pago de la liquidación mensual de los dueños. Tu número de tarjeta va directo a Transbank; nunca pasa por nuestros servidores.</li>
         <li><strong>Render y Neon:</strong> alojan la aplicación y la base de datos.</li>
         <li><strong>Brevo (proveedor de correo SMTP):</strong> envía los correos del sistema: activación de cuentas, recuperación de contraseña, respuesta a las postulaciones y el contrato de los dueños con su copia firmada.</li>
         <li><strong>OpenStreetMap:</strong> entrega las imágenes del mapa. Al cargarlas, tu navegador le revela tu dirección IP a ese servicio, como con cualquier mapa incrustado.</li>

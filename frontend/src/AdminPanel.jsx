@@ -1,3 +1,4 @@
+import LiquidacionesTab from './LiquidacionesTab.jsx';
 import { useEffect, useState } from 'react';
 import { api } from './services/api.js';
 import Pagination, { usePagination } from './Pagination.jsx';
@@ -14,7 +15,7 @@ import HorarioEditor from './HorarioEditor.jsx';
 import TarifasHorarioEditor from './TarifasHorarioEditor.jsx';
 import { resumenHorario } from './utils/horario.js';
 
-const TABS = [['usuarios', 'Usuarios', 'users'], ['parking', 'Estacionamientos', 'building'], ['solicitudes', 'Solicitudes', 'clipboard'], ['parametros', 'Parámetros', 'sliders'], ['auditoria', 'Auditoría', 'history'], ['envivo', 'En vivo', 'pulse']];
+const TABS = [['usuarios', 'Usuarios', 'users'], ['parking', 'Estacionamientos', 'building'], ['solicitudes', 'Solicitudes', 'clipboard'], ['parametros', 'Parámetros', 'sliders'], ['liquidaciones', 'Liquidaciones', 'cash'], ['auditoria', 'Auditoría', 'history'], ['envivo', 'En vivo', 'pulse']];
 function Tabs({ tab, setTab }) {
   return <TabsBase tabs={TABS} tab={tab} setTab={setTab} label="Secciones de administración" />;
 }
@@ -407,6 +408,7 @@ export default function AdminPanel({ user }) {
       {tab === 'parking' && <ParkingTab parking={parking} reloadParking={reloadParking} users={users} />}
       {tab === 'solicitudes' && <SolicitudesTab />}
       {tab === 'parametros' && <ParamsTab params={params} reloadParams={reloadParams} />}
+      {tab === 'liquidaciones' && <LiquidacionesTab />}
       {tab === 'auditoria' && <AuditLogTab />}
       {tab === 'envivo' && <EnVivoTab />}
     </div>

@@ -33,7 +33,7 @@ function Liquidacion({ l, onPagar, pagando }) {
           <tr><td>Cobrado en tus recintos</td><td className="mono">{formatCLP(l.cobrado_tickets)}</td></tr>
           <tr><td>Reservas ({l.cantidad_reservas})</td><td className="mono">{formatCLP(l.cobrado_reservas)}</td></tr>
           <tr><td>Comisión {l.porcentaje} % (IVA incluido)</td><td className="mono">{formatCLP(l.comision)}</td></tr>
-          <tr><td>Menos reservas ya recaudadas</td><td className="mono">-{formatCLP(l.cobrado_reservas)}</td></tr>
+          <tr><td>Menos reservas ya recaudadas</td><td className="mono">{l.cobrado_reservas > 0 ? '-' : ''}{formatCLP(l.cobrado_reservas)}</td></tr>
           {l.estado === 'PENDIENTE' && <tr className="total"><td>Total a pagar</td><td className="mono">{formatCLP(l.saldo)}</td></tr>}
         </tbody>
       </table>
@@ -78,7 +78,7 @@ export default function PagosTab({ avisoPago }) {
       {error && <p role="alert" className="badge off">{error}</p>}
       {datos?.enCurso && (
         <div className="card">
-          <h3>{nombreMes(datos.enCurso.periodo)} (en curso)</h3>
+          <h3>Mes en curso: {nombreMes(datos.enCurso.periodo)}</h3>
           <p>Llevas {formatCLP(datos.enCurso.ingresos)} · comisión estimada {formatCLP(datos.enCurso.comision_estimada)}</p>
           <p className="muted small">Es un cálculo en vivo. El monto final se fija al cerrar el mes y te llega por correo.</p>
         </div>
