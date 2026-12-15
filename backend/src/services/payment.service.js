@@ -6,6 +6,7 @@ import { logger } from '../config/logger.js';
 import { webpayTransaction } from './webpay.service.js';
 import { reserveTicket, getReservationTtlMin, exigirPatenteLibre } from './ticket.service.js';
 import { motivoNoReservable } from '../utils/horario.js';
+import { registrarAuditoria } from './audit.service.js';
 
 const STALE_PAYMENT_MIN = 30; // Transbank invalida el token bastante antes de esto.
 
@@ -68,9 +69,10 @@ export async function startReservationPayment(estacionamientoId, patente) {
 // ticket.service.closeTicket). El único pago real que sigue pasando por Transbank es el
 // micropago anti-fraude de la reserva pública (startReservationPayment más arriba).
 export async function confirmPayment(token) {
-  const p = await pool.query(`SELECT * FROM payments WHERE token = $1 AND tipo='RESERVA'`, [token]);
+  const p = await pool.query(`SELECT * FROM payments WHERE token = $1 AND tipo IN ('RESERVA','LIQUIDACION')`, [token]);
   if (!p.rowCount) throw new ErrorNegocio('Pago no encontrado');
   const payment = p.rows[0];
+  if (payment.tipo === 'LIQUIDACION') return { tipo: 'LIQUIDACION', ...(await confirmarPagoLiquidacion(payment)) };
 
   // Recargar la página de retorno (o un reintento de Transbank) trae el mismo token: se responde
   // con el resultado ya guardado en vez de confirmar otra vez y arriesgar una segunda reserva.
@@ -122,14 +124,14 @@ async function anularEnWebpay(tx, payment) {
   await marcarReembolsado(payment.id, r.type);
 }
 
-async function reembolsar(tx, payment) {
+export async function reembolsar(tx, payment) {
   try {
     await anularEnWebpay(tx, payment);
     return true;
   } catch (err) {
     // El conductor sigue con el cargo: queda pendiente para que retryPendingRefunds lo reintente.
     await pool.query(`UPDATE payments SET estado='REEMBOLSO_PENDIENTE' WHERE id=$1`, [payment.id]);
-    logger.error({ err, paymentId: payment.id, buyOrder: payment.buy_order }, 'No se pudo reembolsar un pago de reserva sin cupo');
+    logger.error({ err, paymentId: payment.id, buyOrder: payment.buy_order }, 'No se pudo reembolsar un pago (reserva sin cupo o liquidación ya pagada)');
     return false;
   }
 }
@@ -162,4 +164,45 @@ export async function retryPendingRefunds() {
     }
   }
   return reembolsados;
+}
+
+// Retorno de Webpay del pago de una liquidación. Si al aprobarse la liquidación ya estaba pagada
+// (el dueño inició dos pagos), se anula este cargo en vez de cobrar dos veces.
+async function confirmarPagoLiquidacion(payment) {
+  const monto = Number(payment.monto);
+  if (payment.estado === 'APROBADO' || payment.estado === 'REEMBOLSADO' || payment.estado === 'REEMBOLSO_PENDIENTE') {
+    return { aprobado: true, monto };
+  }
+  if (payment.estado !== 'INICIADO') return { aprobado: false, monto };
+
+  const tx = webpayTransaction();
+  const result = await tx.commit(payment.token);
+  const aprobado = result.response_code === 0 && result.status === 'AUTHORIZED';
+  await pool.query(
+    `UPDATE payments SET estado=$1, response_code=$2, authorization_code=$3 WHERE id=$4`,
+    [aprobado ? 'APROBADO' : 'RECHAZADO', result.response_code, result.authorization_code, payment.id]
+  );
+  if (!aprobado) return { aprobado: false, monto };
+
+  const client = await pool.connect();
+  let pagadaAhora = false;
+  let clienteId = null;
+  try {
+    await client.query('BEGIN');
+    const l = await client.query('SELECT estado, cliente_id FROM liquidaciones WHERE id=$1 FOR UPDATE', [payment.liquidacion_id]);
+    clienteId = l.rows[0]?.cliente_id || null;
+    if (l.rows[0]?.estado === 'PENDIENTE') {
+      await client.query(`UPDATE liquidaciones SET estado='PAGADA', pagada_en=NOW() WHERE id=$1`, [payment.liquidacion_id]);
+      pagadaAhora = true;
+    }
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK'); throw e; }
+  finally { client.release(); }
+
+  if (pagadaAhora) {
+    await registrarAuditoria(clienteId, 'liquidacion.pagar', 'liquidacion', payment.liquidacion_id, { monto, buyOrder: payment.buy_order, via: 'webpay' });
+    return { aprobado: true, monto };
+  }
+  const reembolsado = await reembolsar(tx, payment);
+  return { aprobado: true, monto, reembolsado };
 }

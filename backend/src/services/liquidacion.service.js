@@ -4,6 +4,9 @@ import { logger } from '../config/logger.js';
 import { sendMail } from '../utils/mailer.js';
 import { escapeHtml } from '../utils/html.js';
 import { CONTRATO_VERSION } from '../legal/contratoOperador.js';
+import { ErrorNegocio } from '../utils/errores.js';
+import { webpayTransaction } from './webpay.service.js';
+import crypto from 'crypto';
 
 // Comisión de Estacionados sobre los ingresos mensuales del dueño (IVA incluido): cláusula séptima del contrato.
 export const PORCENTAJE_COMISION = 20;
@@ -168,4 +171,50 @@ export function startLiquidacionSweeper(log = logger) {
   const correr = () => generarLiquidaciones().catch(err => log?.error({ err }, 'Error generando liquidaciones'));
   correr();
   setInterval(correr, 60 * 60000).unref();
+}
+
+const NUMERICOS = ['cobrado_tickets', 'cobrado_reservas', 'ingresos', 'porcentaje', 'comision', 'saldo'];
+const aNumeros = f => ({ ...f, ...Object.fromEntries(NUMERICOS.map(k => [k, Number(f[k])])) });
+
+const errorConEstado = (mensaje, status) => Object.assign(new ErrorNegocio(mensaje), { status });
+
+async function firmaVigente(clienteId) {
+  const r = await pool.query(
+    `SELECT MIN(firmado_en) AS firmado_en FROM contratos WHERE usuario_id=$1 AND estado='FIRMADO' AND version=$2`,
+    [clienteId, CONTRATO_VERSION]
+  );
+  return r.rows[0]?.firmado_en || null;
+}
+
+// Lo que ve el dueño: sus liquidaciones de meses cerrados y el mes en curso estimado en vivo.
+export async function liquidacionesDelDueno(clienteId) {
+  await generarLiquidaciones();
+  const r = await pool.query(
+    `SELECT id, to_char(periodo,'YYYY-MM') AS periodo, desde, hasta, cobrado_tickets, cantidad_tickets, cobrado_reservas,
+            cantidad_reservas, ingresos, porcentaje, comision, saldo, estado, detalle, pagada_en, created_at
+       FROM liquidaciones WHERE cliente_id=$1 ORDER BY periodo DESC`,
+    [clienteId]
+  );
+  const actual = await calcularLiquidacion(clienteId, periodoActual(), { desde: await firmaVigente(clienteId) });
+  return {
+    liquidaciones: r.rows.map(aNumeros),
+    enCurso: { periodo: actual.periodo, ingresos: actual.ingresos, comision_estimada: actual.comision, saldo_estimado: actual.saldo }
+  };
+}
+
+// Inicia el pago con Webpay de una liquidación pendiente. El monto sale de la base, nunca del navegador.
+export async function iniciarPagoLiquidacion(clienteId, liquidacionId) {
+  const r = await pool.query('SELECT id, estado, saldo FROM liquidaciones WHERE id=$1 AND cliente_id=$2', [liquidacionId, clienteId]);
+  const l = r.rows[0];
+  if (!l) throw errorConEstado('Liquidación no encontrada', 404);
+  const monto = Number(l.saldo);
+  if (l.estado !== 'PENDIENTE' || monto <= 0) throw errorConEstado('Esta liquidación no tiene un saldo pendiente de pago', 409);
+  const buyOrder = ('L' + crypto.randomUUID().replace(/-/g, '')).slice(0, 26);
+  const sessionId = crypto.randomUUID().replace(/-/g, '').slice(0, 26);
+  const resp = await webpayTransaction().create(buyOrder, sessionId, monto, env.webpay.returnUrl);
+  await pool.query(
+    `INSERT INTO payments(tipo,liquidacion_id,buy_order,token,monto,estado) VALUES('LIQUIDACION',$1,$2,$3,$4,'INICIADO')`,
+    [l.id, buyOrder, resp.token, monto]
+  );
+  return { url: resp.url, token: resp.token };
 }
