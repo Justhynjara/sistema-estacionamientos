@@ -2,7 +2,7 @@ import { test, describe, before, after, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
 import { pool } from '../config/database.js';
-import { calcularLiquidacion, rangoMes, periodoAnterior, generarLiquidaciones } from '../services/liquidacion.service.js';
+import { calcularLiquidacion, rangoMes, periodoAnterior, generarLiquidaciones, generarPendientes } from '../services/liquidacion.service.js';
 import { env } from '../config/env.js';
 import { transporteCorreo } from '../utils/mailer.js';
 import { CONTRATO_VERSION } from '../legal/contratoOperador.js';
@@ -132,11 +132,11 @@ describe('cálculo de la liquidación mensual', () => {
   });
 });
 
-async function firmar(clienteId, firmadoEn = '2026-10-01 10:00-03') {
+async function firmar(clienteId, firmadoEn = '2026-10-01 10:00-03', version = CONTRATO_VERSION) {
   await pool.query(
     `INSERT INTO contratos(usuario_id,version,estado,firmante_nombre,firmante_rut,texto,texto_sha256,firmado_en)
      VALUES($1,$2,'FIRMADO','Dueño','11111111-1','texto',$3,$4)`,
-    [clienteId, CONTRATO_VERSION, 'a'.repeat(64), firmadoEn]
+    [clienteId, version, 'a'.repeat(64), firmadoEn]
   );
 }
 const liquidacionesDe = async clienteId => (await pool.query('SELECT * FROM liquidaciones WHERE cliente_id=$1', [clienteId])).rows;
@@ -181,7 +181,7 @@ describe('generación mensual de liquidaciones', () => {
     assert.equal(correosA(await emailDe(d.clienteId)).length, 1);
   });
 
-  test('sin contrato activo o sin firma no genera nada', async () => {
+  test('sin firma no genera nada; con firma se cobra aunque el contrato esté apagado', async () => {
     capturar();
     const sinFirma = await crearDueno(1);
     await ticket(sinFirma.recintos[0], 5000, '2026-11-10 12:00-03');
@@ -191,8 +191,7 @@ describe('generación mensual de liquidaciones', () => {
     Object.assign(env.empresa, { nombre: '' });
     try { await generarLiquidaciones('2026-11'); }
     finally { Object.assign(env.empresa, { nombre: 'Estacionados SpA' }); }
-    assert.equal((await liquidacionesDe(conFirma.clienteId)).length, 0, 'contrato apagado');
-    await generarLiquidaciones('2026-11');
+    assert.equal((await liquidacionesDe(conFirma.clienteId)).length, 1, 'ya aceptó la comisión al firmar');
     assert.equal((await liquidacionesDe(sinFirma.clienteId)).length, 0, 'sin firma');
   });
 
@@ -218,5 +217,51 @@ describe('generación mensual de liquidaciones', () => {
     const [l] = await liquidacionesDe(d.clienteId);
     assert.equal(l.estado, 'SIN_MOVIMIENTO');
     assert.equal(correosA(await emailDe(d.clienteId)).length, 0);
+  });
+
+  test('no genera un mes hasta una hora después de cerrado', async () => {
+    capturar();
+    const d = await crearDueno(1);
+    await firmar(d.clienteId);
+    await ticket(d.recintos[0], 5000, '2026-11-10 12:00-03');
+    const { fin } = rangoMes('2026-11');
+    await generarLiquidaciones('2026-11', { ahora: new Date(fin.getTime() + 5 * 60000) });
+    assert.equal((await liquidacionesDe(d.clienteId)).length, 0, 'a las 00:05 del día 1 aún puede haber pagos en curso');
+    await generarLiquidaciones('2026-11', { ahora: new Date(fin.getTime() + 61 * 60000) });
+    assert.equal((await liquidacionesDe(d.clienteId)).length, 1);
+  });
+
+  test('un dueño desactivado igual queda liquidado, sin correo', async () => {
+    capturar();
+    const d = await crearDueno(1);
+    await firmar(d.clienteId);
+    await ticket(d.recintos[0], 5000, '2026-11-10 12:00-03');
+    await pool.query('UPDATE usuarios SET activo=FALSE WHERE id=$1', [d.clienteId]);
+    await generarLiquidaciones('2026-11');
+    assert.equal((await liquidacionesDe(d.clienteId))[0]?.estado, 'PENDIENTE');
+    assert.equal(correosA(await emailDe(d.clienteId)).length, 0);
+  });
+
+  test('una firma de una versión anterior del contrato también cuenta', async () => {
+    capturar();
+    const d = await crearDueno(1);
+    await firmar(d.clienteId, '2026-10-01 10:00-03', '0.9');
+    await ticket(d.recintos[0], 5000, '2026-11-10 12:00-03');
+    await generarLiquidaciones('2026-11');
+    assert.equal((await liquidacionesDe(d.clienteId)).length, 1);
+  });
+
+  test('el barrido genera todos los meses que faltan desde la firma', async () => {
+    capturar();
+    const d = await crearDueno(1);
+    await firmar(d.clienteId, '2026-08-20 10:00-03');
+    await ticket(d.recintos[0], 4000, '2026-08-25 12:00-03');
+    await ticket(d.recintos[0], 6000, '2026-10-10 12:00-03');
+    await generarPendientes({ ahora: new Date('2026-12-14T12:00:00Z') });
+    const filas = (await pool.query(
+      `SELECT to_char(periodo,'YYYY-MM') AS p, estado, saldo FROM liquidaciones WHERE cliente_id=$1 ORDER BY periodo`, [d.clienteId])).rows;
+    assert.deepEqual(filas.map(f => [f.p, f.estado, Number(f.saldo)]), [
+      ['2026-08', 'PENDIENTE', 800], ['2026-09', 'SIN_MOVIMIENTO', 0], ['2026-10', 'PENDIENTE', 1200], ['2026-11', 'SIN_MOVIMIENTO', 0]
+    ]);
   });
 });

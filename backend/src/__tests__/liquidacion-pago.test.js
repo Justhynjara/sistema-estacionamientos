@@ -8,6 +8,7 @@ import { app } from '../app.js';
 import { pool } from '../config/database.js';
 import { env } from '../config/env.js';
 import { CONTRATO_VERSION } from '../legal/contratoOperador.js';
+import { conciliarPagosLiquidacion } from '../services/payment.service.js';
 
 // No se llama a Transbank: se reemplazan los métodos que usa webpay.service.js (como en payments.test.js).
 const Tx = TransbankSDK.WebpayPlus.Transaction.prototype;
@@ -150,6 +151,56 @@ describe('liquidaciones: vista del dueño y pago con Webpay', () => {
     const pagos = await pagosDe(id);
     assert.deepEqual(pagos.map(p => p.estado).sort(), ['APROBADO', 'REEMBOLSADO']);
     assert.equal((await liquidacion(id)).estado, 'PAGADA');
+  });
+
+  test('si el servidor falló tras aprobar, volver de Webpay marca la liquidación sin cobrar de nuevo', async () => {
+    const id = await crearLiquidacion(dueno.id, { periodo: '2025-05-01' });
+    const { token } = await iniciarPago(dueno, id);
+    // Estado que deja una caída entre la confirmación en Transbank y la marca de la liquidación.
+    await pool.query(`UPDATE payments SET estado='APROBADO' WHERE token=$1`, [token]);
+    const commit = mock.method(Tx, 'commit', async () => COMMIT_OK);
+    const refund = mock.method(Tx, 'refund', async () => ({ type: 'REVERSED' }));
+    const res = await volverDeWebpay(token);
+    assert.equal(paramsRedirect(res).get('liquidacion'), 'pagada');
+    const l = await liquidacion(id);
+    assert.equal(l.estado, 'PAGADA');
+    assert.equal(l.pagada_con, (await pagosDe(id))[0].id);
+    assert.equal(commit.mock.callCount(), 0);
+    assert.equal(refund.mock.callCount(), 0);
+  });
+
+  test('el barrido marca pagada una liquidación con pago aprobado que quedó sin marcar', async () => {
+    const id = await crearLiquidacion(dueno.id, { periodo: '2025-04-01' });
+    const { token } = await iniciarPago(dueno, id);
+    await pool.query(`UPDATE payments SET estado='APROBADO' WHERE token=$1`, [token]);
+    const refund = mock.method(Tx, 'refund', async () => ({ type: 'REVERSED' }));
+    await conciliarPagosLiquidacion();
+    assert.equal((await liquidacion(id)).estado, 'PAGADA');
+    await conciliarPagosLiquidacion();
+    assert.equal(refund.mock.callCount(), 0, 'una segunda pasada no anula el pago que la pagó');
+  });
+
+  test('el barrido rescata un pago confirmado en Transbank cuya respuesta se perdió', async () => {
+    const id = await crearLiquidacion(dueno.id, { periodo: '2025-03-01' });
+    const { token } = await iniciarPago(dueno, id);
+    await pool.query(`UPDATE payments SET estado='EXPIRADO', created_at=NOW() - interval '40 minutes' WHERE token=$1`, [token]);
+    mock.method(Tx, 'commit', async () => { throw new Error('Invalid status 2 for transaction while authorizing. Commit already done'); });
+    mock.method(Tx, 'status', async () => ({ ...COMMIT_OK, amount: 2760 }));
+    await conciliarPagosLiquidacion();
+    const [p] = await pagosDe(id);
+    assert.equal(p.estado, 'APROBADO');
+    assert.equal((await liquidacion(id)).estado, 'PAGADA');
+  });
+
+  test('el barrido no toca un pago abandonado que Transbank no autorizó', async () => {
+    const id = await crearLiquidacion(dueno.id, { periodo: '2025-02-01' });
+    const { token } = await iniciarPago(dueno, id);
+    await pool.query(`UPDATE payments SET estado='EXPIRADO', created_at=NOW() - interval '40 minutes' WHERE token=$1`, [token]);
+    mock.method(Tx, 'commit', async () => { throw new Error('Transaction expired'); });
+    mock.method(Tx, 'status', async () => ({ response_code: -1, status: 'FAILED' }));
+    await conciliarPagosLiquidacion();
+    assert.equal((await pagosDe(id))[0].estado, 'EXPIRADO');
+    assert.equal((await liquidacion(id)).estado, 'PENDIENTE');
   });
 
   test('una liquidación PAGADA o A_FAVOR_DUENO no se puede pagar', async () => {

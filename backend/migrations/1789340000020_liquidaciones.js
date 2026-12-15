@@ -30,11 +30,14 @@ export const up = pgm => {
     ALTER TABLE payments ADD CONSTRAINT payments_tipo_check CHECK (tipo IN ('COBRO','RESERVA','LIQUIDACION'));
     ALTER TABLE payments ADD COLUMN liquidacion_id UUID REFERENCES liquidaciones(id) ON DELETE SET NULL;
     CREATE INDEX idx_payments_liquidacion ON payments(liquidacion_id);
+    -- Pago de Webpay que saldó la liquidación: distingue la vuelta repetida de ese pago de un segundo pago que hay que anular.
+    ALTER TABLE liquidaciones ADD COLUMN pagada_con UUID REFERENCES payments(id) ON DELETE SET NULL;
   `);
 };
 
 export const down = pgm => {
   pgm.sql(`
+    ALTER TABLE liquidaciones DROP COLUMN IF EXISTS pagada_con;
     ALTER TABLE payments DROP COLUMN IF EXISTS liquidacion_id;
     DELETE FROM payments WHERE tipo='LIQUIDACION';
     ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_tipo_check;

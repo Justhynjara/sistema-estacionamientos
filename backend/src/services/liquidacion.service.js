@@ -1,9 +1,8 @@
 import { pool } from '../config/database.js';
-import { env, contratoActivo } from '../config/env.js';
+import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { sendMail } from '../utils/mailer.js';
 import { escapeHtml } from '../utils/html.js';
-import { CONTRATO_VERSION } from '../legal/contratoOperador.js';
 import { ErrorNegocio } from '../utils/errores.js';
 import { webpayTransaction } from './webpay.service.js';
 import { registrarAuditoria } from './audit.service.js';
@@ -127,20 +126,26 @@ ${cierre}`
 // Crea las liquidaciones del mes que falten: dueños con la versión vigente del contrato firmada
 // antes del fin del mes y al menos un recinto. Se cuentan los movimientos desde la firma.
 // Idempotente: la restricción UNIQUE (cliente_id, periodo) evita duplicados aunque corra en paralelo.
-export async function generarLiquidaciones(periodo = periodoAnterior()) {
-  if (!contratoActivo()) return 0;
+// Un mes se liquida recién una hora después de cerrado: así alcanzan a confirmarse las reservas pagadas y los
+// cobros que se cerraron justo antes de medianoche (los pagos INICIADO vencen a los 30 minutos).
+const MARGEN_CIERRE_MIN = 60;
+
+// Cobra a todo dueño que firmó el contrato (cualquier versión: todas traen la comisión), aunque hoy esté
+// desactivado o el contrato esté apagado: la comisión la aceptó al firmar. Al desactivado no se le escribe.
+export async function generarLiquidaciones(periodo = periodoAnterior(), { ahora = new Date() } = {}) {
   const { fin } = rangoMes(periodo);
+  if (ahora.getTime() < fin.getTime() + MARGEN_CIERRE_MIN * 60000) return 0;
   const fecha = `${periodo}-01`;
   const duenos = await pool.query(
-    `SELECT u.id, u.nombre, u.email, MIN(c.firmado_en) AS firmado_en
+    `SELECT u.id, u.nombre, u.email, u.activo, MIN(c.firmado_en) AS firmado_en
        FROM usuarios u
-       JOIN contratos c ON c.usuario_id = u.id AND c.estado = 'FIRMADO' AND c.version = $1
-      WHERE u.rol = 'CLIENTE' AND u.activo
+       JOIN contratos c ON c.usuario_id = u.id AND c.estado = 'FIRMADO'
+      WHERE u.rol = 'CLIENTE'
         AND EXISTS (SELECT 1 FROM estacionamientos e WHERE e.cliente_id = u.id)
-        AND NOT EXISTS (SELECT 1 FROM liquidaciones l WHERE l.cliente_id = u.id AND l.periodo = $2)
+        AND NOT EXISTS (SELECT 1 FROM liquidaciones l WHERE l.cliente_id = u.id AND l.periodo = $1)
       GROUP BY u.id
-     HAVING MIN(c.firmado_en) < $3`,
-    [CONTRATO_VERSION, fecha, fin]
+     HAVING MIN(c.firmado_en) < $2`,
+    [fecha, fin]
   );
   let creadas = 0;
   for (const d of duenos.rows) {
@@ -156,7 +161,7 @@ export async function generarLiquidaciones(periodo = periodoAnterior()) {
       );
       if (!ins.rowCount) continue;
       creadas++;
-      if (l.estado === 'PENDIENTE' || l.estado === 'A_FAVOR_DUENO') {
+      if (d.activo && (l.estado === 'PENDIENTE' || l.estado === 'A_FAVOR_DUENO')) {
         await enviarCorreoLiquidacion(d, l);
         await pool.query('UPDATE liquidaciones SET correo_enviado=TRUE WHERE id=$1', [ins.rows[0].id]);
       }
@@ -168,8 +173,26 @@ export async function generarLiquidaciones(periodo = periodoAnterior()) {
 }
 
 // Revisa cada hora si faltan las liquidaciones del mes anterior (y una vez al arrancar).
+const siguientePeriodo = periodo => {
+  const [a, m] = partes(periodo);
+  return m === 12 ? formatoPeriodo(a + 1, 1) : formatoPeriodo(a, m + 1);
+};
+
+// Genera todos los meses que falten desde la primera firma: si el barrido no corrió (servidor caído, un mes
+// sin cerrar aún), el mes se recupera en la siguiente pasada en vez de perderse.
+export async function generarPendientes({ ahora = new Date() } = {}) {
+  const r = await pool.query(`SELECT MIN(firmado_en) AS primera FROM contratos WHERE estado='FIRMADO'`);
+  if (!r.rows[0].primera) return 0;
+  const ultimo = periodoAnterior(ahora);
+  let creadas = 0;
+  for (let p = periodoActual(r.rows[0].primera); p <= ultimo; p = siguientePeriodo(p)) {
+    creadas += await generarLiquidaciones(p, { ahora });
+  }
+  return creadas;
+}
+
 export function startLiquidacionSweeper(log = logger) {
-  const correr = () => generarLiquidaciones().catch(err => log?.error({ err }, 'Error generando liquidaciones'));
+  const correr = () => generarPendientes().catch(err => log?.error({ err }, 'Error generando liquidaciones'));
   correr();
   setInterval(correr, 60 * 60000).unref();
 }
@@ -181,15 +204,14 @@ const errorConEstado = (mensaje, status) => Object.assign(new ErrorNegocio(mensa
 
 async function firmaVigente(clienteId) {
   const r = await pool.query(
-    `SELECT MIN(firmado_en) AS firmado_en FROM contratos WHERE usuario_id=$1 AND estado='FIRMADO' AND version=$2`,
-    [clienteId, CONTRATO_VERSION]
+    `SELECT MIN(firmado_en) AS firmado_en FROM contratos WHERE usuario_id=$1 AND estado='FIRMADO'`,
+    [clienteId]
   );
   return r.rows[0]?.firmado_en || null;
 }
 
 // Lo que ve el dueño: sus liquidaciones de meses cerrados y el mes en curso estimado en vivo.
 export async function liquidacionesDelDueno(clienteId) {
-  await generarLiquidaciones();
   const r = await pool.query(
     `SELECT id, to_char(periodo,'YYYY-MM') AS periodo, desde, hasta, cobrado_tickets, cantidad_tickets, cobrado_reservas,
             cantidad_reservas, ingresos, porcentaje, comision, saldo, estado, detalle, pagada_en, created_at
@@ -222,7 +244,6 @@ export async function iniciarPagoLiquidacion(clienteId, liquidacionId) {
 
 // Administrador: liquidaciones de todos los dueños (opcionalmente de un mes), con nombre y correo.
 export async function liquidacionesAdmin(periodo = null) {
-  await generarLiquidaciones();
   const r = await pool.query(
     `SELECT l.id, to_char(l.periodo,'YYYY-MM') AS periodo, l.cobrado_tickets, l.cantidad_tickets, l.cobrado_reservas,
             l.cantidad_reservas, l.ingresos, l.porcentaje, l.comision, l.saldo, l.estado, l.pagada_en, l.created_at,
