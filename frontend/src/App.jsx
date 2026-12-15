@@ -312,6 +312,7 @@ function App(){
  const [reservaCodigo,setReservaCodigo]=useState(null);
  // El formulario de postulación vive en la URL (?postular): así el botón "atrás" lo cierra en vez de
  // sacar a la persona del sitio, y se puede volver a él.
+ const [pagosDueno,setPagosDueno]=useState(null);
  const [mostrarSolicitud,setMostrarSolicitud]=useState(()=>new URLSearchParams(window.location.search).has('postular'));
  const [sesionExpirada,setSesionExpirada]=useState(false);
  const [verSeguridad,setVerSeguridad]=useState(false);
@@ -372,6 +373,10 @@ function App(){
    const reserva=params.get('reserva');
    const ticket=params.get('ticket');
    const legal=params.get('legal');
+   // Vuelta de Webpay tras pagar una liquidación, o enlace del correo mensual: abre la pestaña Pagos.
+   const liquidacion=params.get('liquidacion');
+   const panel=params.get('panel');
+   if(liquidacion || panel==='pagos') setPagosDueno({aviso:['pagada','rechazada','cancelada'].includes(liquidacion)?liquidacion:undefined});
    if(ticket) setTicketCodigo(ticket);
    if(reset) setResetToken(reset);
    if(contrato) setContratoToken(contrato);
@@ -383,7 +388,7 @@ function App(){
      if(reserva) localStorage.setItem(CLAVE_ULTIMA_RESERVA,reserva);
      else { const guardada=localStorage.getItem(CLAVE_ULTIMA_RESERVA); if(guardada && !ticket) setReservaCodigo(guardada); }
    }catch{ /* sin almacenamiento local: solo se pierde el respaldo */ }
-   if(reset || contrato || pagoEstado || reserva){
+   if(reset || contrato || pagoEstado || reserva || liquidacion || panel){
      const url=new URL(window.location.href);
      url.search='';
      if(ticket) url.searchParams.set('ticket',ticket);
@@ -559,7 +564,7 @@ function App(){
      {user.rol==='ADMIN'
        ? <AdminPanel user={user}/>
        : user.rol==='CLIENTE'
-       ? <ClientePanel key={lecturaQR} ticketInicial={ticketCodigo} onTicketConsumido={cerrarTicket}/>
+       ? <ClientePanel key={lecturaQR} ticketInicial={ticketCodigo} onTicketConsumido={cerrarTicket} tabInicial={pagosDueno?'pagos':undefined} avisoPago={pagosDueno?.aviso}/>
        : user.rol==='SOPORTE'
        ? <SoportePanel/>
        : <BuscarCercanos reservaCodigoInicial={reservaCodigo} reservaRecienPagada={pago?.estado==='aprobado'}/>}

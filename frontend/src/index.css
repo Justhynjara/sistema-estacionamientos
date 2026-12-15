@@ -1165,3 +1165,9 @@ body:has(.acceso)::before{background:#050f1f}
 .check-inline{display:flex;align-items:flex-start;gap:10px;margin:4px 0 8px;font-size:.95rem;cursor:pointer}
 .check-inline input[type=checkbox]{width:18px;height:18px;min-height:0;margin:3px 0 0;padding:0;flex:none}
 .check-inline span{flex:1;min-width:0}
+
+/* Liquidación mensual del dueño (pestaña Pagos) */
+.liquidacion-tabla{width:100%;border-collapse:collapse;margin:8px 0 14px;font-variant-numeric:tabular-nums}
+.liquidacion-tabla td{padding:6px 0;border-bottom:1px solid var(--rule-soft)}
+.liquidacion-tabla td:last-child{text-align:right}
+.liquidacion-tabla .total td{font-weight:700;border-bottom:none;padding-top:10px}
