@@ -6,6 +6,7 @@ import { escapeHtml } from '../utils/html.js';
 import { CONTRATO_VERSION } from '../legal/contratoOperador.js';
 import { ErrorNegocio } from '../utils/errores.js';
 import { webpayTransaction } from './webpay.service.js';
+import { registrarAuditoria } from './audit.service.js';
 import crypto from 'crypto';
 
 // Comisión de Estacionados sobre los ingresos mensuales del dueño (IVA incluido): cláusula séptima del contrato.
@@ -217,4 +218,38 @@ export async function iniciarPagoLiquidacion(clienteId, liquidacionId) {
     [l.id, buyOrder, resp.token, monto]
   );
   return { url: resp.url, token: resp.token };
+}
+
+// Administrador: liquidaciones de todos los dueños (opcionalmente de un mes), con nombre y correo.
+export async function liquidacionesAdmin(periodo = null) {
+  await generarLiquidaciones();
+  const r = await pool.query(
+    `SELECT l.id, to_char(l.periodo,'YYYY-MM') AS periodo, l.cobrado_tickets, l.cantidad_tickets, l.cobrado_reservas,
+            l.cantidad_reservas, l.ingresos, l.porcentaje, l.comision, l.saldo, l.estado, l.pagada_en, l.created_at,
+            u.nombre AS cliente_nombre, u.email AS cliente_email
+       FROM liquidaciones l LEFT JOIN usuarios u ON u.id = l.cliente_id
+      WHERE ($1::date IS NULL OR l.periodo = $1::date)
+      ORDER BY l.periodo DESC, u.nombre`,
+    [periodo ? `${periodo}-01` : null]
+  );
+  return r.rows.map(aNumeros);
+}
+
+// Desde qué estado se puede llegar a cada marca manual del administrador.
+const TRANSICION_MANUAL = { PAGADA: 'PENDIENTE', TRANSFERIDA: 'A_FAVOR_DUENO' };
+
+// Administrador: registra un pago hecho fuera de Webpay (PAGADA) o la transferencia al dueño (TRANSFERIDA).
+export async function marcarLiquidacion(id, estado, adminId) {
+  const r = await pool.query(
+    `UPDATE liquidaciones SET estado=$2, pagada_en=NOW(), marcada_por=$3
+      WHERE id=$1 AND estado=$4 RETURNING id`,
+    [id, estado, adminId, TRANSICION_MANUAL[estado]]
+  );
+  if (!r.rowCount) {
+    const existe = await pool.query('SELECT estado FROM liquidaciones WHERE id=$1', [id]);
+    if (!existe.rowCount) throw errorConEstado('Liquidación no encontrada', 404);
+    throw errorConEstado(`No se puede marcar como ${estado === 'PAGADA' ? 'pagada' : 'transferida'} una liquidación en estado ${existe.rows[0].estado}`, 409);
+  }
+  await registrarAuditoria(adminId, 'liquidacion.marcar', 'liquidacion', id, { estado });
+  return { id, estado };
 }

@@ -65,11 +65,13 @@ async function iniciarPago(sesion, liquidacionId, cuerpo = {}) {
 }
 
 describe('liquidaciones: vista del dueño y pago con Webpay', () => {
-  let dueno, otro;
+  let dueno, otro, admin, soporte;
   before(async () => {
     Object.assign(env.empresa, { nombre: 'Estacionados SpA', rut: '76.086.428-5', domicilio: 'Calle 1, Curicó', comuna: 'Curicó' });
     dueno = await crearUsuario('CLIENTE');
     otro = await crearUsuario('CLIENTE');
+    admin = await crearUsuario('ADMIN');
+    soporte = await crearUsuario('SOPORTE');
   });
   afterEach(() => mock.restoreAll());
   after(async () => {
@@ -171,6 +173,47 @@ describe('liquidaciones: vista del dueño y pago con Webpay', () => {
     const res = await request(app).post('/api/payments/webpay/return').type('form')
       .send({ TBK_TOKEN: 'x', TBK_ORDEN_COMPRA: 'L1234567890', TBK_ID_SESION: 's' });
     assert.equal(paramsRedirect(res).get('liquidacion'), 'cancelada');
+  });
+
+  test('el administrador lista y marca una liquidación como pagada', async () => {
+    const id = await crearLiquidacion(dueno.id, { periodo: '2026-01-01' });
+    const lista = await request(app).get('/api/liquidaciones/admin?periodo=2026-01').set(con(admin.token));
+    assert.equal(lista.status, 200);
+    const fila = lista.body.find(l => l.id === id);
+    assert.ok(fila.cliente_email.startsWith(PREFIJO));
+    assert.equal(fila.saldo, 2760);
+    const res = await request(app).patch(`/api/liquidaciones/admin/${id}`).set(con(admin.token)).send({ estado: 'PAGADA' });
+    assert.equal(res.status, 200);
+    const l = await liquidacion(id);
+    assert.equal(l.estado, 'PAGADA');
+    assert.equal(l.marcada_por, admin.id);
+    const audit = await pool.query(`SELECT 1 FROM audit_log WHERE accion='liquidacion.marcar' AND entidad_id=$1`, [id]);
+    assert.equal(audit.rowCount, 1);
+  });
+
+  test('el administrador marca transferida una liquidación a favor del dueño', async () => {
+    const id = await crearLiquidacion(dueno.id, { periodo: '2025-12-01', estado: 'A_FAVOR_DUENO', saldo: -400 });
+    const res = await request(app).patch(`/api/liquidaciones/admin/${id}`).set(con(admin.token)).send({ estado: 'TRANSFERIDA' });
+    assert.equal(res.status, 200);
+    assert.equal((await liquidacion(id)).estado, 'TRANSFERIDA');
+  });
+
+  test('no se puede marcar TRANSFERIDA una PENDIENTE ni enviar otros estados', async () => {
+    const id = await crearLiquidacion(dueno.id, { periodo: '2025-11-01' });
+    const mal = await request(app).patch(`/api/liquidaciones/admin/${id}`).set(con(admin.token)).send({ estado: 'TRANSFERIDA' });
+    assert.equal(mal.status, 409);
+    const raro = await request(app).patch(`/api/liquidaciones/admin/${id}`).set(con(admin.token)).send({ estado: 'PENDIENTE' });
+    assert.equal(raro.status, 400);
+    const extra = await request(app).patch(`/api/liquidaciones/admin/${id}`).set(con(admin.token)).send({ estado: 'PAGADA', saldo: 0 });
+    assert.equal(extra.status, 400);
+  });
+
+  test('soporte y dueños no acceden a la vista del administrador', async () => {
+    for (const s of [soporte, dueno]) {
+      assert.equal((await request(app).get('/api/liquidaciones/admin').set(con(s.token))).status, 403);
+    }
+    const id = await crearLiquidacion(dueno.id, { periodo: '2025-10-01' });
+    assert.equal((await request(app).patch(`/api/liquidaciones/admin/${id}`).set(con(dueno.token)).send({ estado: 'PAGADA' })).status, 403);
   });
 
   test('un id que no es UUID se rechaza', async () => {
