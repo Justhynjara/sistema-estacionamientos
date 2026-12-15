@@ -1,8 +1,11 @@
-import { test, describe, after } from 'node:test';
+import { test, describe, before, after, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
 import { pool } from '../config/database.js';
-import { calcularLiquidacion, rangoMes, periodoAnterior } from '../services/liquidacion.service.js';
+import { calcularLiquidacion, rangoMes, periodoAnterior, generarLiquidaciones } from '../services/liquidacion.service.js';
+import { env } from '../config/env.js';
+import { transporteCorreo } from '../utils/mailer.js';
+import { CONTRATO_VERSION } from '../legal/contratoOperador.js';
 
 const PREFIJO = `liq_${Date.now()}`;
 let n = 0;
@@ -43,6 +46,7 @@ after(async () => {
   const filtro = `(SELECT id FROM estacionamientos WHERE nombre LIKE '${PREFIJO}%')`;
   await pool.query(`DELETE FROM payments WHERE estacionamiento_id IN ${filtro}`);
   await pool.query(`DELETE FROM tickets WHERE estacionamiento_id IN ${filtro}`);
+  await pool.query(`DELETE FROM contratos WHERE usuario_id IN (SELECT id FROM usuarios WHERE email LIKE '${PREFIJO}%')`);
   await pool.query(`DELETE FROM liquidaciones WHERE cliente_id IN (SELECT id FROM usuarios WHERE email LIKE '${PREFIJO}%')`);
   await pool.query(`DELETE FROM estacionamientos WHERE nombre LIKE '${PREFIJO}%'`);
   await pool.query(`DELETE FROM usuarios WHERE email LIKE '${PREFIJO}%'`);
@@ -125,5 +129,94 @@ describe('cálculo de la liquidación mensual', () => {
     const l = await calcularLiquidacion(d.clienteId, '2026-11', { desde: new Date('2026-11-15T00:00:00-03:00') });
     assert.equal(l.cobrado_tickets, 1000);
     assert.equal(new Date(l.desde).toISOString(), '2026-11-15T03:00:00.000Z');
+  });
+});
+
+async function firmar(clienteId, firmadoEn = '2026-10-01 10:00-03') {
+  await pool.query(
+    `INSERT INTO contratos(usuario_id,version,estado,firmante_nombre,firmante_rut,texto,texto_sha256,firmado_en)
+     VALUES($1,$2,'FIRMADO','Dueño','11111111-1','texto',$3,$4)`,
+    [clienteId, CONTRATO_VERSION, 'a'.repeat(64), firmadoEn]
+  );
+}
+const liquidacionesDe = async clienteId => (await pool.query('SELECT * FROM liquidaciones WHERE cliente_id=$1', [clienteId])).rows;
+
+describe('generación mensual de liquidaciones', () => {
+  const empresaOriginal = { ...env.empresa };
+  let correos;
+  before(() => Object.assign(env.empresa, { nombre: 'Estacionados SpA', rut: '76.086.428-5', domicilio: 'Calle 1, Curicó', comuna: 'Curicó' }));
+  after(() => Object.assign(env.empresa, empresaOriginal));
+  afterEach(() => mock.restoreAll());
+  const capturar = () => {
+    correos = [];
+    mock.method(transporteCorreo, 'enviar', async msg => { correos.push(msg); return { messageId: 'test' }; });
+  };
+  const correosA = clienteEmail => correos.filter(c => c.to === clienteEmail);
+  const emailDe = async id => (await pool.query('SELECT email FROM usuarios WHERE id=$1', [id])).rows[0].email;
+
+  test('genera una liquidación por dueño con contrato firmado y le envía el correo', async () => {
+    capturar();
+    const d = await crearDueno(1);
+    await firmar(d.clienteId);
+    await ticket(d.recintos[0], 10000, '2026-11-10 12:00-03');
+    await generarLiquidaciones('2026-11');
+    const [l] = await liquidacionesDe(d.clienteId);
+    assert.equal(l.estado, 'PENDIENTE');
+    assert.equal(Number(l.saldo), 2000);
+    assert.equal(l.correo_enviado, true);
+    const [c] = correosA(await emailDe(d.clienteId));
+    assert.match(c.subject, /liquidación de noviembre 2026/i);
+    assert.match(c.html, /\$2\.000/);
+    assert.match(c.html, /\?panel=pagos/);
+  });
+
+  test('correr el barrido dos veces (también en paralelo) crea una sola liquidación y un solo correo', async () => {
+    capturar();
+    const d = await crearDueno(1);
+    await firmar(d.clienteId);
+    await ticket(d.recintos[0], 5000, '2026-11-10 12:00-03');
+    await Promise.all([generarLiquidaciones('2026-11'), generarLiquidaciones('2026-11')]);
+    await generarLiquidaciones('2026-11');
+    assert.equal((await liquidacionesDe(d.clienteId)).length, 1);
+    assert.equal(correosA(await emailDe(d.clienteId)).length, 1);
+  });
+
+  test('sin contrato activo o sin firma no genera nada', async () => {
+    capturar();
+    const sinFirma = await crearDueno(1);
+    await ticket(sinFirma.recintos[0], 5000, '2026-11-10 12:00-03');
+    const conFirma = await crearDueno(1);
+    await firmar(conFirma.clienteId);
+    await ticket(conFirma.recintos[0], 5000, '2026-11-10 12:00-03');
+    Object.assign(env.empresa, { nombre: '' });
+    try { await generarLiquidaciones('2026-11'); }
+    finally { Object.assign(env.empresa, { nombre: 'Estacionados SpA' }); }
+    assert.equal((await liquidacionesDe(conFirma.clienteId)).length, 0, 'contrato apagado');
+    await generarLiquidaciones('2026-11');
+    assert.equal((await liquidacionesDe(sinFirma.clienteId)).length, 0, 'sin firma');
+  });
+
+  test('una firma posterior al mes no genera ese mes, y una a mitad de mes recorta el inicio', async () => {
+    capturar();
+    const tarde = await crearDueno(1);
+    await firmar(tarde.clienteId, '2026-12-05 10:00-03');
+    await ticket(tarde.recintos[0], 5000, '2026-11-10 12:00-03');
+    const medio = await crearDueno(1);
+    await firmar(medio.clienteId, '2026-11-15 00:00-03');
+    await ticket(medio.recintos[0], 9000, '2026-11-03 12:00-03');
+    await ticket(medio.recintos[0], 1000, '2026-11-25 12:00-03');
+    await generarLiquidaciones('2026-11');
+    assert.equal((await liquidacionesDe(tarde.clienteId)).length, 0);
+    assert.equal(Number((await liquidacionesDe(medio.clienteId))[0].cobrado_tickets), 1000);
+  });
+
+  test('SIN_MOVIMIENTO se guarda pero no envía correo', async () => {
+    capturar();
+    const d = await crearDueno(1);
+    await firmar(d.clienteId);
+    await generarLiquidaciones('2026-11');
+    const [l] = await liquidacionesDe(d.clienteId);
+    assert.equal(l.estado, 'SIN_MOVIMIENTO');
+    assert.equal(correosA(await emailDe(d.clienteId)).length, 0);
   });
 });

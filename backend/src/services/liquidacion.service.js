@@ -1,4 +1,9 @@
 import { pool } from '../config/database.js';
+import { env, contratoActivo } from '../config/env.js';
+import { logger } from '../config/logger.js';
+import { sendMail } from '../utils/mailer.js';
+import { escapeHtml } from '../utils/html.js';
+import { CONTRATO_VERSION } from '../legal/contratoOperador.js';
 
 // Comisión de Estacionados sobre los ingresos mensuales del dueño (IVA incluido): cláusula séptima del contrato.
 export const PORCENTAJE_COMISION = 20;
@@ -88,4 +93,79 @@ export async function calcularLiquidacion(clienteId, periodo, { desde = null, db
     estado: estadoSegun(ingresos, saldo),
     detalle
   };
+}
+
+const clp = n => '$' + Math.round(Math.abs(n)).toLocaleString('es-CL');
+
+export function nombreMes(periodo) {
+  const [a, m] = partes(periodo);
+  const mes = new Intl.DateTimeFormat('es-CL', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(a, m - 1, 15)));
+  return `${mes} ${a}`;
+}
+
+async function enviarCorreoLiquidacion(dueno, l) {
+  const mes = nombreMes(l.periodo);
+  const enlace = `${env.frontendUrl}/?panel=pagos`;
+  const fila = (t, v) => `<tr><td style="padding:4px 12px 4px 0">${t}</td><td style="text-align:right">${v}</td></tr>`;
+  const cierre = l.estado === 'PENDIENTE'
+    ? `<p><strong>Total a pagar: ${clp(l.saldo)}</strong></p><p>Puedes pagarlo con Webpay desde tu panel: <a href="${enlace}">${enlace}</a></p>`
+    : `<p><strong>Saldo a tu favor: ${clp(l.saldo)}.</strong> Estacionados te lo transferirá.</p><p>Puedes ver el detalle en tu panel: <a href="${enlace}">${enlace}</a></p>`;
+  await sendMail({
+    to: dueno.email,
+    subject: `Tu liquidación de ${mes} — Estacionados`,
+    html: `<p>Hola ${escapeHtml(dueno.nombre)}:</p>
+<p>Esta es tu liquidación de ${mes}:</p>
+<table>${fila('Cobrado en tus recintos', clp(l.cobrado_tickets))}${fila(`Reservas (${l.cantidad_reservas})`, clp(l.cobrado_reservas))}${fila(`Comisión ${l.porcentaje} % (IVA incluido)`, clp(l.comision))}${fila('Menos reservas ya recaudadas', '-' + clp(l.cobrado_reservas))}</table>
+${cierre}`
+  });
+}
+
+// Crea las liquidaciones del mes que falten: dueños con la versión vigente del contrato firmada
+// antes del fin del mes y al menos un recinto. Se cuentan los movimientos desde la firma.
+// Idempotente: la restricción UNIQUE (cliente_id, periodo) evita duplicados aunque corra en paralelo.
+export async function generarLiquidaciones(periodo = periodoAnterior()) {
+  if (!contratoActivo()) return 0;
+  const { fin } = rangoMes(periodo);
+  const fecha = `${periodo}-01`;
+  const duenos = await pool.query(
+    `SELECT u.id, u.nombre, u.email, MIN(c.firmado_en) AS firmado_en
+       FROM usuarios u
+       JOIN contratos c ON c.usuario_id = u.id AND c.estado = 'FIRMADO' AND c.version = $1
+      WHERE u.rol = 'CLIENTE' AND u.activo
+        AND EXISTS (SELECT 1 FROM estacionamientos e WHERE e.cliente_id = u.id)
+        AND NOT EXISTS (SELECT 1 FROM liquidaciones l WHERE l.cliente_id = u.id AND l.periodo = $2)
+      GROUP BY u.id
+     HAVING MIN(c.firmado_en) < $3`,
+    [CONTRATO_VERSION, fecha, fin]
+  );
+  let creadas = 0;
+  for (const d of duenos.rows) {
+    try {
+      const l = await calcularLiquidacion(d.id, periodo, { desde: d.firmado_en });
+      const ins = await pool.query(
+        `INSERT INTO liquidaciones(cliente_id,periodo,desde,hasta,cobrado_tickets,cantidad_tickets,cobrado_reservas,cantidad_reservas,
+                                   ingresos,porcentaje,comision,saldo,estado,detalle)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)
+         ON CONFLICT (cliente_id, periodo) DO NOTHING RETURNING id`,
+        [d.id, fecha, l.desde, l.hasta, l.cobrado_tickets, l.cantidad_tickets, l.cobrado_reservas, l.cantidad_reservas,
+         l.ingresos, l.porcentaje, l.comision, l.saldo, l.estado, JSON.stringify(l.detalle)]
+      );
+      if (!ins.rowCount) continue;
+      creadas++;
+      if (l.estado === 'PENDIENTE' || l.estado === 'A_FAVOR_DUENO') {
+        await enviarCorreoLiquidacion(d, l);
+        await pool.query('UPDATE liquidaciones SET correo_enviado=TRUE WHERE id=$1', [ins.rows[0].id]);
+      }
+    } catch (err) {
+      logger.error({ err, clienteId: d.id, periodo }, 'No se pudo generar o avisar una liquidación');
+    }
+  }
+  return creadas;
+}
+
+// Revisa cada hora si faltan las liquidaciones del mes anterior (y una vez al arrancar).
+export function startLiquidacionSweeper(log = logger) {
+  const correr = () => generarLiquidaciones().catch(err => log?.error({ err }, 'Error generando liquidaciones'));
+  correr();
+  setInterval(correr, 60 * 60000).unref();
 }
