@@ -518,7 +518,7 @@ function App(){
    return <div className="vidrio">
      <Header onAcceso={abrirLogin} onPostular={abrirSolicitud}/>
      <SignBand titulo="Encuentra estacionamiento cerca de tu destino">
-       <p><span className="live"><span className="live-dot" aria-hidden="true"/>Cupos en tiempo real</span><br/>Sin registro. Reserva tu cupo por {formatCLP(reservaCfg.monto)}, que se descuentan al salir.</p>
+       <p><span className="live"><span className="live-dot" aria-hidden="true"/>Cupos en tiempo real</span><br/>Sin registro. Reserva tu cupo por {formatCLP(reservaCfg.monto)}, que se descuentan al salir; el tiempo se cobra desde que reservas.</p>
      </SignBand>
      <PagoBanner estado={pago?.estado} monto={pago?.monto} orden={pago?.orden} onClose={()=>setPago(null)}/>
      {sesionExpirada && <div className="pago-banner"><button type="button" className="badge off" role="alert" onClick={()=>setSesionExpirada(false)} aria-label="Tu sesión expiró. Inicia sesión de nuevo para continuar. Cerrar aviso"><span>Tu sesión expiró. Inicia sesión de nuevo para continuar.</span><Icon name="x" size={16} className="cerrar"/></button></div>}

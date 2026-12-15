@@ -16,7 +16,7 @@ const crearFAQ = ({ monto, ttl }) => [
     // "reservando", etc. Sin esto, preguntar literalmente "¿Cómo reservo un cupo?" empataba
     // en puntaje con la FAQ de "buscar" (por la keyword 'cupo') y ganaba la que aparece primero.
     keywords: ['reserv', 'cupo', 'apartar'],
-    respuesta: `En la tarjeta del estacionamiento presiona "Reservar · ${monto}", ingresa la patente de tu vehículo y confirma. Se te pedirá un micropago de ${monto} CLP por Webpay para validar que la reserva es real — una vez aprobado, tu reserva queda activa por ${ttl} minutos. Si llegas a tiempo, ese monto se descuenta de lo que pagues al salir; si no, no se reembolsa.`
+    respuesta: `En la tarjeta del estacionamiento presiona "Reservar · ${monto}", ingresa la patente de tu vehículo y confirma. Se te pedirá un micropago de ${monto} CLP por Webpay para validar que la reserva es real — una vez aprobado, tu reserva queda activa por ${ttl} minutos y el cobro por minuto empieza a correr, porque el cupo ya es solo tuyo. Si llegas a tiempo, ese monto se descuenta de lo que pagues al salir; si no, no se reembolsa.`
   },
   {
     pregunta: `¿Por qué me cobran ${monto} al reservar?`,

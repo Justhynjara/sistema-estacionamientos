@@ -29,11 +29,11 @@ const tokenDe = (correo, param) => correo.html.match(new RegExp(`\\?${param}=([0
 const login = async (email, password = 'clave12345') => (await request(app).post('/api/auth/login').send({ email, password })).body;
 const con = token => ({ Authorization: `Bearer ${token}` });
 
-async function postularYAprobar(email) {
+async function postularYAprobar(email, rut = null) {
   const s = await pool.query(
-    `INSERT INTO solicitudes_cliente(nombre_solicitante,email,nombre_establecimiento,direccion,latitud,longitud,precio_minuto,tarifa_minima,cupo_estimado)
-     VALUES('Ana Dueña',$1,$2,'Calle Prat 123, Curicó',-34.98,-71.24,25,500,30) RETURNING id`,
-    [email, `${PREFIJO} Parking`]
+    `INSERT INTO solicitudes_cliente(nombre_solicitante,email,nombre_establecimiento,direccion,latitud,longitud,precio_minuto,tarifa_minima,cupo_estimado,rut_solicitante)
+     VALUES('Ana Dueña',$1,$2,'Calle Prat 123, Curicó',-34.98,-71.24,25,500,30,$3) RETURNING id`,
+    [email, `${PREFIJO} Parking`, rut]
   );
   return request(app).patch(`/api/solicitudes/${s.rows[0].id}/revision`).set(con(tokenSoporte)).send({ estado: 'APROBADA' });
 }
@@ -92,6 +92,14 @@ describe('contrato de los dueños', () => {
     assert.match(correos[0].html, /contrato de uso de la plataforma/i, 'el aviso de aprobación anuncia el contrato');
     assert.ok(tokenDe(correos[1], 'contrato'), 'el segundo correo trae el enlace del contrato');
     assert.equal(tokenDe(correos[1], 'reset'), undefined, 'todavía no hay enlace de activación');
+  });
+
+  test('el contrato llega con el RUT que el dueño dio al postular', async () => {
+    const correos = capturarCorreos();
+    await postularYAprobar(nuevoEmail(), '11111111-1');
+    const res = await request(app).post('/api/contratos/publico/ver').send({ token: tokenDe(correos[1], 'contrato') });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.prellenado.rut, '11111111-1');
   });
 
   test('el enlace muestra el contrato con el recinto aprobado y los datos de la empresa', async () => {

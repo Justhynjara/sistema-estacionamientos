@@ -72,7 +72,8 @@ function RevisionSolicitud({ id, onRevisado }) {
   return (
     <div className="card">
       <h3>{detalle.nombre_establecimiento}</h3>
-      <p><strong>Solicitante:</strong> {detalle.nombre_solicitante} — {detalle.email}{detalle.telefono ? ` — ${detalle.telefono}` : ''}</p>
+      <p><strong>Solicitante:</strong> {detalle.nombre_solicitante} — {detalle.email}{detalle.telefono ? ` — ${detalle.telefono}` : ''}{detalle.rut_solicitante ? ` — RUT ${detalle.rut_solicitante}` : ''}</p>
+      {detalle.razon_social && <p><strong>Empresa:</strong> {detalle.razon_social} — RUT {detalle.rut_empresa}</p>}
       <p><strong>Dirección:</strong> {detalle.direccion}{detalle.latitud ? ` (${Number(detalle.latitud).toFixed(5)}, ${Number(detalle.longitud).toFixed(5)})` : ''}</p>
       <p><strong>Tarifa propuesta:</strong> {formatTarifa(detalle)} &nbsp; <strong>Cupos estimados:</strong> {detalle.cupo_estimado}</p>
       {detalle.descripcion && <p><strong>Descripción del solicitante:</strong> {detalle.descripcion}</p>}

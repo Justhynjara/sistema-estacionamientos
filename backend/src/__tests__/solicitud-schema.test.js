@@ -22,6 +22,21 @@ describe('postulación de estacionamiento', () => {
     assert.equal(r.data.tarifa_minima, 500);
   });
 
+  test('el RUT se valida con su dígito verificador y se guarda normalizado', () => {
+    const ok = crearSolicitudSchema.safeParse({ ...base, rut_solicitante: '11.111.111-1' });
+    assert.equal(ok.success, true);
+    assert.equal(ok.data.rut_solicitante, '11111111-1');
+    assert.equal(crearSolicitudSchema.safeParse({ ...base, rut_solicitante: '12.345.678-K' }).success, false);
+    assert.equal(crearSolicitudSchema.safeParse({ ...base }).success, true, 'opcional en la API');
+  });
+
+  test('la empresa exige razón social y RUT juntos', () => {
+    assert.equal(crearSolicitudSchema.safeParse({ ...base, razon_social: 'Parking SpA' }).success, false);
+    const r = crearSolicitudSchema.safeParse({ ...base, razon_social: 'Parking SpA', rut_empresa: '76.086.428-5' });
+    assert.equal(r.success, true);
+    assert.equal(r.data.rut_empresa, '76086428-5');
+  });
+
   test('el teléfono acepta formatos chilenos y rechaza texto', () => {
     for (const telefono of ['+56 9 1234 5678', '912345678', '(2) 2123-4567', '', null]) {
       assert.equal(crearSolicitudSchema.safeParse({ ...base, telefono }).success, true, String(telefono));

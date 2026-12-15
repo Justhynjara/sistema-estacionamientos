@@ -152,6 +152,28 @@ describe('tickets: propiedad y flujo', () => {
     assert.equal(res.body.estado, 'ACTIVO');
   });
 
+  test('al validar una reserva, el tiempo se sigue cobrando desde que se reservó', async () => {
+    const reserva = await request(app)
+      .post('/api/tickets/reserve')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ estacionamiento_id: parkingA });
+    // La reserva se hizo hace 7 minutos.
+    await pool.query(`UPDATE tickets SET fecha_entrada=NOW()-interval '7 minutes' WHERE codigo_qr=$1`, [reserva.body.codigo_qr]);
+    const publico = await request(app).get(`/api/tickets/publico/${reserva.body.codigo_qr}`);
+    assert.ok(publico.body.minutos >= 7, `la reserva ya muestra el tiempo corrido: ${publico.body.minutos}`);
+    const res = await request(app)
+      .post('/api/tickets/checkin')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ codigo_qr: reserva.body.codigo_qr });
+    assert.equal(res.status, 200);
+    const minutos = (Date.now() - new Date(res.body.fecha_entrada).getTime()) / 60000;
+    assert.ok(minutos >= 6.9, `la entrada sigue siendo la hora de la reserva (${minutos.toFixed(1)} min)`);
+    // Se cierra para devolver el cupo y no afectar a las demás pruebas.
+    const cierre = await request(app).post('/api/tickets/close').set('Authorization', `Bearer ${tokenA}`)
+      .send({ codigo_qr: reserva.body.codigo_qr, metodo_pago: 'EFECTIVO' });
+    assert.equal(cierre.status, 200);
+  });
+
   test('cerrar un ticket exige indicar el método de pago', async () => {
     const emitido = await request(app)
       .post('/api/tickets')
@@ -404,14 +426,16 @@ describe('tickets: propiedad y flujo', () => {
     }
   });
 
-  test('la vista pública de una reserva muestra cuándo vence y no cobra nada aún', async () => {
+  test('la vista pública de una reserva muestra cuándo vence y el cobro que ya corre', async () => {
     const reserva = await request(app).post('/api/tickets/reserve').set('Authorization', `Bearer ${tokenA}`)
       .send({ estacionamiento_id: parkingA });
     const res = await request(app).get(`/api/tickets/publico/${reserva.body.codigo_qr}`);
     assert.equal(res.status, 200);
     assert.equal(res.body.estado, 'RESERVADO');
     assert.ok(res.body.reserva_expira);
-    assert.equal('monto' in res.body, false);
+    // El tiempo corre desde que se pagó la reserva: ya muestra minutos y monto.
+    assert.ok(res.body.minutos >= 1);
+    assert.ok('monto' in res.body);
   });
 
   test('la vista pública de un ticket cerrado muestra lo que se pagó', async () => {
@@ -474,7 +498,7 @@ describe('tickets: propiedad y flujo', () => {
     // La cotización barata del ticket 1 usada en el ticket 2 (2 horas dentro): no debe aplicarse.
     const cruzada = await request(app).post('/api/tickets/close').set('Authorization', `Bearer ${tokenA}`)
       .send({ codigo_qr: t2.body.codigo_qr, metodo_pago: 'EFECTIVO', cotizacion: cotizacionBarata });
-    assert.equal(cruzada.status, 200);
+    assert.equal(cruzada.status, 200, JSON.stringify(cruzada.body));
     assert.ok(Number(cruzada.body.monto) >= 2400, `cobró ${cruzada.body.monto} con una cotización ajena`);
 
     const [cuerpo] = cotizacionBarata.split('.');

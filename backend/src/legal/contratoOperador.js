@@ -68,7 +68,7 @@ export function construirContrato({ empresa, operador = {}, recintos = [] }) {
         'b) Cumplir la normativa sobre estacionamientos y protección al consumidor, incluido el cobro por el tiempo efectivamente utilizado y la exhibición clara de las tarifas.',
         'c) Mantener medidas de seguridad adecuadas a cada recinto, como iluminación, control de acceso y vigilancia. Se recomienda contratar un seguro de responsabilidad civil que cubra los daños a los vehículos.',
         'd) Mantener actualizados en la plataforma los cupos, las tarifas y los horarios, y respetar las tarifas publicadas.',
-        'e) Respetar las reservas pagadas mientras estén vigentes y descontar su valor al cobrar la salida del vehículo.',
+        'e) Respetar las reservas pagadas mientras estén vigentes. El tiempo de una reserva se cobra desde que el conductor la paga, según la hora que registra la plataforma, y el valor de la reserva se descuenta al cobrar la salida del vehículo.',
         'f) Atender directamente los reclamos de los conductores.',
         'g) Usar la plataforma solo para fines lícitos y según sus instrucciones de uso.'
       ]
@@ -83,10 +83,10 @@ export function construirContrato({ empresa, operador = {}, recintos = [] }) {
     {
       titulo: 'Séptima. Precio y forma de pago',
       parrafos: [
-        'El Operador pagará una mantención mensual por recinto, según el promedio de autos atendidos por día en el mes anterior, calculado con los tickets registrados en la plataforma: hasta 10 autos, $80.000; de 11 a 20 autos, $160.000; de 21 a 30 autos, $240.000; más de 30 autos, $320.000. Los valores incluyen IVA.',
-        'La mantención se paga dentro de los primeros 10 días de cada mes, contra el documento tributario correspondiente. Si el atraso supera los 15 días, Estacionados puede suspender el servicio, con un aviso previo de 5 días.',
-        'Los micropagos de reserva se recaudan mediante Webpay a nombre de Estacionados y se abonan al Operador en la liquidación mensual, descontadas las comisiones del medio de pago.',
-        'Estacionados puede modificar los precios con un aviso de 30 días. Si el Operador no está de acuerdo, puede terminar el contrato sin costo antes de que el cambio rija.'
+        'Por el uso de la plataforma, el Operador pagará a Estacionados una comisión del 20 % (IVA incluido) de sus ingresos mensuales por estacionamiento. Los ingresos se calculan con los tickets registrados en la plataforma en el mes calendario: la suma de lo cobrado al salir y de los micropagos de reserva, incluidos los de reservas que expiraron sin usarse. No se cobra mantención fija.',
+        'Los micropagos de reserva se recaudan mediante Webpay a nombre de Estacionados. En los primeros 5 días de cada mes, Estacionados envía al Operador una liquidación del mes anterior con sus ingresos, la comisión y los micropagos recaudados. Si los micropagos superan la comisión, Estacionados abona la diferencia al Operador dentro de los 10 días siguientes; si no alcanzan, el Operador paga el saldo en ese mismo plazo, contra el documento tributario correspondiente.',
+        'El Operador puede objetar la liquidación dentro de los 10 días siguientes a recibirla, indicando los tickets que estime mal registrados. Si el atraso en un pago supera los 15 días, Estacionados puede suspender el servicio, con un aviso previo de 5 días.',
+        'Estacionados puede modificar la comisión con un aviso de 30 días. Si el Operador no está de acuerdo, puede terminar el contrato sin costo antes de que el cambio rija.'
       ]
     },
     {

@@ -1160,3 +1160,8 @@ body:has(.acceso)::before{background:#050f1f}
 .contrato-firma .contrato-casilla input[type=checkbox]{width:18px;height:18px;min-height:0;margin:3px 0 0;padding:0;flex:none}
 .contrato-casilla span{flex:1;min-width:0}
 .contrato-error{color:var(--full);font-size:.88rem;font-weight:600}
+
+/* Casilla con texto al lado (formulario de postulación) */
+.check-inline{display:flex;align-items:flex-start;gap:10px;margin:4px 0 8px;font-size:.95rem;cursor:pointer}
+.check-inline input[type=checkbox]{width:18px;height:18px;min-height:0;margin:3px 0 0;padding:0;flex:none}
+.check-inline span{flex:1;min-width:0}

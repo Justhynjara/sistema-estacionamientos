@@ -473,7 +473,7 @@ export default function BuscarCercanos({ reservaCodigoInicial, reservaRecienPaga
         {reservaPendiente && (
           <section className="panel-accion" aria-labelledby="reserva-titulo">
             <h3 id="reserva-titulo"><Icon name="ticket" />Reservar cupo en {reservaPendiente.nombre}</h3>
-            <p className="small">Ingresa la patente del vehículo que va a estacionar. Para confirmar, se te pedirá un micropago de <strong>{formatCLP(reservaCfg.monto)} CLP</strong> por Webpay — evita reservas falsas y tu cupo queda apartado por <strong>{reservaCfg.ttl_min} minutos</strong>. Si llegas a tiempo, se descuenta de lo que pagues al salir; si la reserva expira sin usarse, <strong>el monto no se reembolsa</strong>. Si el último cupo se ocupa mientras pagas, anulamos el cobro automáticamente.</p>
+            <p className="small">Ingresa la patente del vehículo que va a estacionar. Para confirmar, se te pedirá un micropago de <strong>{formatCLP(reservaCfg.monto)} CLP</strong> por Webpay — evita reservas falsas y tu cupo queda apartado por <strong>{reservaCfg.ttl_min} minutos</strong>. <strong>El cobro por minuto empieza en cuanto se aprueba el pago</strong>, no cuando llegas, porque desde ese momento el cupo es solo tuyo. Si llegas a tiempo, la reserva se descuenta de lo que pagues al salir; si la reserva expira sin usarse, <strong>el monto no se reembolsa</strong>. Si el último cupo se ocupa mientras pagas, anulamos el cobro automáticamente.</p>
             {reservaError && <p className="badge off">{reservaError}</p>}
             <form onSubmit={confirmarReserva}>
               <label htmlFor="patente-reserva">Patente</label>

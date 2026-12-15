@@ -32,6 +32,14 @@ describe('FirmaContrato', () => {
     expect(api.post).toHaveBeenCalledWith('/contratos/publico/ver', { token: 'a'.repeat(64) });
   });
 
+  test('trae escritos el RUT y la empresa que el dueño dio al postular', async () => {
+    api.post.mockResolvedValueOnce({ data: { contrato, nombre: 'Ana Dueña', prellenado: { rut: '11111111-1', razon_social: 'Parking Sur SpA', rut_empresa: '76086428-5' } } });
+    render(<FirmaContrato token={'b'.repeat(64)} />);
+    expect(await screen.findByLabelText('RUT')).toHaveValue('11111111-1');
+    expect(screen.getByLabelText('Razón social de la empresa')).toHaveValue('Parking Sur SpA');
+    expect(screen.getByLabelText('RUT de la empresa')).toHaveValue('76086428-5');
+  });
+
   test('no deja firmar sin marcar la aceptación', async () => {
     const user = userEvent.setup();
     render(<FirmaContrato token={'a'.repeat(64)} />);

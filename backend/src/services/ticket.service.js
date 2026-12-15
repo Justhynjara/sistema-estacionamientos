@@ -216,7 +216,8 @@ export async function getTicketPublico(qr){
     reserva_expira:row.reserva_expira,
     ahora:new Date(ahora).toISOString()
   };
-  if(row.estado==='ACTIVO'){
+  // Una reserva también muestra lo acumulado: su tiempo corre desde que se pagó.
+  if(row.estado==='ACTIVO' || row.estado==='RESERVADO'){
     const {minutos,bruto,descuento,monto}=await calcularMonto(row.id,row.fecha_entrada,row.precio_minuto,row.tarifa_minima,ahora,row.tarifas_horario);
     return {...res,minutos,bruto,descuentoReserva:descuento,monto};
   }
@@ -250,7 +251,9 @@ export async function checkinTicket(qr, clienteId){
       throw new ErrorNegocio('La reserva expiró y el cupo fue liberado');
     }
     const upd=await client.query(
-      `UPDATE tickets SET estado='ACTIVO', fecha_entrada=NOW(), reserva_expira=NULL WHERE id=$1 RETURNING *`,
+      // El tiempo se cobra desde que se pagó la reserva (fecha_entrada se fijó al crearla), no
+      // desde la llegada: el cupo quedó apartado solo para este conductor desde ese momento.
+      `UPDATE tickets SET estado='ACTIVO', reserva_expira=NULL WHERE id=$1 RETURNING *`,
       [row.id]
     );
     await client.query('COMMIT');

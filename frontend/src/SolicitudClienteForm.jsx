@@ -8,6 +8,7 @@ const MAX_FOTOS = 4;
 
 const initialForm = {
   nombre_solicitante: '', email: '', telefono: '',
+  rut_solicitante: '', empresa: false, razon_social: '', rut_empresa: '',
   nombre_establecimiento: '', direccion: '',
   precio_minuto: '', tarifa_minima: '', cupo_estimado: '', descripcion: '',
   sitio_web: '' // señuelo antibot: campo oculto que una persona real nunca llena
@@ -54,8 +55,11 @@ export default function SolicitudClienteForm({ onCerrar }) {
     if (!ubicacion) { setError('Marca la ubicación del estacionamiento en el mapa'); return; }
     setLoading(true);
     try {
+      const { empresa, ...datos } = form;
       await api.post('/solicitudes', {
-        ...form,
+        ...datos,
+        razon_social: empresa ? form.razon_social : '',
+        rut_empresa: empresa ? form.rut_empresa : '',
         latitud: ubicacion.lat,
         longitud: ubicacion.lng,
         precio_minuto: Number(form.precio_minuto),
@@ -110,6 +114,20 @@ export default function SolicitudClienteForm({ onCerrar }) {
           <input type="email" placeholder="Tu email" aria-label="Tu email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} required />
           <input type="tel" placeholder="Teléfono (opcional)" aria-label="Teléfono" pattern="[+]?[0-9 ().-]{8,20}" title="Por ejemplo: +56 9 1234 5678" value={form.telefono} onChange={e => setForm({ ...form, telefono: e.target.value })} />
         </div>
+        {/* El RUT se usa para completar el contrato del dueño si la postulación se aprueba. */}
+        <div className="row-form">
+          <input placeholder="Tu RUT (ej: 12.345.678-5)" aria-label="Tu RUT" autoComplete="off" maxLength={15} value={form.rut_solicitante} onChange={e => setForm({ ...form, rut_solicitante: e.target.value })} required />
+        </div>
+        <label className="check-inline">
+          <input type="checkbox" checked={form.empresa} onChange={e => setForm({ ...form, empresa: e.target.checked })} />
+          <span>Postulo en representación de una empresa</span>
+        </label>
+        {form.empresa && (
+          <div className="row-form">
+            <input placeholder="Razón social" aria-label="Razón social" maxLength={150} value={form.razon_social} onChange={e => setForm({ ...form, razon_social: e.target.value })} required />
+            <input placeholder="RUT de la empresa" aria-label="RUT de la empresa" maxLength={15} value={form.rut_empresa} onChange={e => setForm({ ...form, rut_empresa: e.target.value })} required />
+          </div>
+        )}
         <input placeholder="Nombre del establecimiento" aria-label="Nombre del establecimiento" value={form.nombre_establecimiento} onChange={e => setForm({ ...form, nombre_establecimiento: e.target.value })} required />
         <input placeholder="Dirección" aria-label="Dirección" value={form.direccion} onChange={e => setForm({ ...form, direccion: e.target.value })} required />
         <LocationPicker value={ubicacion} onChange={setUbicacion} />

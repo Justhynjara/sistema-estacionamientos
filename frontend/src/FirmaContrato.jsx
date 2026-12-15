@@ -23,7 +23,13 @@ export default function FirmaContrato({ token, onListo, onSalir }) {
       .then(r => {
         if (!token && !r.data.pendiente) { onListo?.(); return; }
         setDatos(r.data);
-        setForm(f => ({ ...f, nombre: r.data.nombre || '' }));
+        // Lo que ya dio al postular viene escrito; puede corregirlo antes de firmar.
+        const p = r.data.prellenado;
+        setForm(f => ({
+          ...f,
+          nombre: r.data.nombre || '',
+          ...(p ? { rut: p.rut || '', empresa: !!p.razon_social, razon_social: p.razon_social || '', rut_empresa: p.rut_empresa || '' } : {})
+        }));
       })
       .catch(err => setErrorCarga(err.response?.data?.error || 'No se pudo cargar el contrato. Intenta de nuevo en unos minutos.'));
   }, [token]);

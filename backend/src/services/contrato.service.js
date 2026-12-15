@@ -103,6 +103,18 @@ async function pendientePorToken(token, db = pool, bloquear = false) {
 
 const empresa = () => env.empresa;
 
+// Datos del firmante que ya dio al postular, para que no tenga que escribirlos otra vez.
+async function datosPostulacion(usuarioId, solicitudId, db = pool) {
+  const r = await db.query(
+    `SELECT rut_solicitante, razon_social, rut_empresa FROM solicitudes_cliente
+      WHERE (id=$2 OR cliente_id=$1) AND rut_solicitante IS NOT NULL
+      ORDER BY (id IS NOT DISTINCT FROM $2) DESC, created_at DESC LIMIT 1`,
+    [usuarioId, solicitudId]
+  );
+  const f = r.rows[0];
+  return f ? { rut: f.rut_solicitante, razon_social: f.razon_social || '', rut_empresa: f.rut_empresa || '' } : null;
+}
+
 // Vista previa (sin datos del firmante) para quien llega desde el correo.
 export async function verPorToken(token) {
   if (!contratoActivo()) throw new ErrorNegocio(ENLACE_INVALIDO);
@@ -110,7 +122,8 @@ export async function verPorToken(token) {
   return {
     contrato: construirContrato({ empresa: empresa(), recintos: await recintosDe(f.usuario_id, f.solicitud_id) }),
     nombre: f.nombre,
-    email: f.email
+    email: f.email,
+    prellenado: await datosPostulacion(f.usuario_id, f.solicitud_id)
   };
 }
 
@@ -121,7 +134,8 @@ export async function verEnSesion(usuario) {
   return {
     pendiente: true,
     contrato: construirContrato({ empresa: empresa(), recintos: await recintosDe(usuario.id, null) }),
-    nombre: r.rows[0]?.nombre || ''
+    nombre: r.rows[0]?.nombre || '',
+    prellenado: await datosPostulacion(usuario.id, null)
   };
 }
 

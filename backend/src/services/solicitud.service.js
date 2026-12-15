@@ -7,13 +7,15 @@ import { registrarAuditoria } from './audit.service.js';
 export async function crearSolicitud(data) {
   const r = await pool.query(
     `INSERT INTO solicitudes_cliente
-      (nombre_solicitante,email,telefono,nombre_establecimiento,direccion,latitud,longitud,precio_minuto,tarifa_minima,cupo_estimado,descripcion,fotos)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)
+      (nombre_solicitante,email,telefono,nombre_establecimiento,direccion,latitud,longitud,precio_minuto,tarifa_minima,cupo_estimado,descripcion,fotos,
+       rut_solicitante,razon_social,rut_empresa)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15)
      RETURNING id,estado,created_at`,
     [
       data.nombre_solicitante, data.email, data.telefono || null, data.nombre_establecimiento, data.direccion,
       data.latitud ?? null, data.longitud ?? null, data.precio_minuto, data.tarifa_minima ?? 0, data.cupo_estimado, data.descripcion || null,
-      JSON.stringify(data.fotos || [])
+      JSON.stringify(data.fotos || []),
+      data.rut_solicitante || null, data.razon_social || null, data.rut_empresa || null
     ]
   );
   return r.rows[0];
@@ -23,7 +25,7 @@ export async function crearSolicitud(data) {
 // dice si esa persona ya definió su contraseña.
 export async function listSolicitudes(estado) {
   const r = await pool.query(
-    `SELECT s.id,s.nombre_solicitante,s.email,s.telefono,s.nombre_establecimiento,s.direccion,s.latitud,s.longitud,
+    `SELECT s.id,s.nombre_solicitante,s.email,s.telefono,s.rut_solicitante,s.razon_social,s.rut_empresa,s.nombre_establecimiento,s.direccion,s.latitud,s.longitud,
             s.precio_minuto,s.tarifa_minima,s.cupo_estimado,s.descripcion,s.estado,s.comentario_soporte,s.created_at,s.updated_at,
             jsonb_array_length(s.fotos) AS cantidad_fotos,
             s.cliente_id, u.email AS cliente_email, (u.id IS NOT NULL AND NOT u.debe_cambiar_password) AS cuenta_activada

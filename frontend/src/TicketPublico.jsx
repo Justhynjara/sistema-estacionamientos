@@ -120,7 +120,7 @@ export default function TicketPublico({ codigo, onEntrarDueno, onCerrar }) {
               <div className="ticket-metrica" style={{ marginTop: 12 }}>
                 <p className="etq">Te quedan para llegar</p>
                 <p aria-label="Tiempo para llegar" className={'valor' + (porVencer ? ' por-vencer' : '')}>{formatRestante(restanteMs)}</p>
-                <p className="muted small" style={{ margin: 0 }}>Tu cupo está apartado hasta las <span className="mono">{hora(t.reserva_expira)}</span>.</p>
+                <p className="muted small" style={{ margin: 0 }}>Tu cupo está apartado hasta las <span className="mono">{hora(t.reserva_expira)}</span>. El cobro por minuto corre desde que reservaste, a las <span className="mono">{hora(t.fecha_entrada)}</span>.</p>
                 {porVencer && <p className="badge warn" role="alert">Quedan menos de {AVISO_RESERVA_MIN} minutos. Si no alcanzas a llegar, el cupo se libera.</p>}
               </div>
             )}

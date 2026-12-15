@@ -41,7 +41,8 @@ export default function TermsOfService() {
       </p>
       <ul>
         <li>El cupo queda apartado por el tiempo que indique la reserva (10 minutos, salvo que el estacionamiento indique otro plazo).</li>
-        <li>Si validas tu llegada dentro de ese plazo, el monto se descuenta del cobro final que te haga el estacionamiento al salir.</li>
+        <li><strong>El tiempo de estacionamiento se cobra desde que se aprueba el pago de la reserva</strong>, y no desde que llegas, porque desde ese momento el cupo queda apartado solo para ti y el estacionamiento no puede ofrecérselo a nadie más. Te lo avisamos antes de pagar.</li>
+        <li>Si validas tu llegada dentro de ese plazo, el monto de la reserva se descuenta del cobro final que te haga el estacionamiento al salir.</li>
         <li><strong>Si no llegas dentro del plazo, la reserva expira, el cupo se libera y el monto de $100 CLP no se reembolsa.</strong> Es el costo de haber apartado ese cupo, se use o no.</li>
         <li>
           <strong>Si tu pago se aprueba pero no alcanzamos a apartarte el cupo</strong> (por ejemplo,

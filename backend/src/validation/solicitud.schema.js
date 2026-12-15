@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { coincideConTipoDeclarado } from '../utils/imagenSniff.js';
+import { normalizarRut, rutValido } from '../utils/rut.js';
 
 const fotoDataUri = z.string()
   .max(2_800_000, 'Foto demasiado pesada (máx. ~2MB por foto)')
@@ -20,6 +21,12 @@ export const crearSolicitudSchema = z.object({
   nombre_solicitante: z.string().trim().min(2, 'Nombre muy corto').max(120),
   email: z.string().trim().toLowerCase().max(180, 'Email demasiado largo').email('Email inválido'),
   telefono: z.string().trim().max(30).refine(telefonoValido, 'Teléfono inválido: usa un formato como +56 9 1234 5678').optional().nullable(),
+  // RUT para completar el contrato del dueño. Opcional en la API; el formulario web lo pide.
+  rut_solicitante: z.string().trim().max(15).refine(s => s === '' || rutValido(s), 'RUT inválido: revisa el número y el dígito verificador')
+    .transform(s => (s ? normalizarRut(s) : null)).optional().nullable(),
+  razon_social: z.string().trim().max(150).optional().nullable(),
+  rut_empresa: z.string().trim().max(15).refine(s => s === '' || rutValido(s), 'RUT de la empresa inválido')
+    .transform(s => (s ? normalizarRut(s) : null)).optional().nullable(),
   nombre_establecimiento: z.string().trim().min(2, 'Nombre muy corto').max(150),
   direccion: z.string().trim().min(4, 'Dirección muy corta').max(255),
   latitud: z.number().min(-90).max(90).optional().nullable(),
@@ -36,6 +43,9 @@ export const crearSolicitudSchema = z.object({
 }).refine(d => d.precio_minuto > 0 || d.tarifa_minima > 0, {
   message: 'Indica un precio por minuto o un valor base mínimo mayor a 0',
   path: ['precio_minuto']
+}).refine(d => !d.razon_social === !d.rut_empresa, {
+  message: 'Indica la razón social y el RUT de la empresa, o ninguno de los dos',
+  path: ['rut_empresa']
 });
 
 export const revisarSolicitudSchema = z.object({

@@ -10,7 +10,7 @@ const TRANSCRIPCION = [
   'Filtra solo los abiertos y los que tienen cupos.',
   'Elige cuánto tiempo te quedas para ver el costo estimado, y ordénalos por precio.',
   'Traza la ruta en el mapa o ábrela en Waze.',
-  'Reserva tu cupo con un micropago en Webpay; se descuenta de lo que pagas al salir.',
+  'Reserva tu cupo con un micropago en Webpay; el tiempo se cobra desde que reservas y el micropago se descuenta de lo que pagas al salir.',
   'Al llegar recibes un ticket con QR: escanéalo para ver tu tiempo y cuánto llevas a pagar.',
   'Si administras un estacionamiento, entra con tu cuenta.',
   'Ves tus estacionamientos con su ocupación y horario.',

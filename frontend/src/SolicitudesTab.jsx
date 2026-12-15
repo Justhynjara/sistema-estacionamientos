@@ -47,7 +47,8 @@ function DetalleSolicitud({ s, onCerrar, onProcesar, procesando, onHabilitado })
         <h3>{s.nombre_establecimiento}</h3>
         <button type="button" className="secondary small" onClick={onCerrar}>Cerrar</button>
       </div>
-      <p><strong>Solicitante:</strong> {s.nombre_solicitante} — {s.email}{s.telefono ? ` — ${s.telefono}` : ''}</p>
+      <p><strong>Solicitante:</strong> {s.nombre_solicitante} — {s.email}{s.telefono ? ` — ${s.telefono}` : ''}{s.rut_solicitante ? ` — RUT ${s.rut_solicitante}` : ''}</p>
+      {s.razon_social && <p><strong>Empresa:</strong> {s.razon_social} — RUT {s.rut_empresa}</p>}
       <p><strong>Dirección:</strong> {s.direccion}</p>
       <p><strong>Tarifa:</strong> {formatTarifa(s)} &nbsp; <strong>Cupos estimados:</strong> {s.cupo_estimado}</p>
       {s.descripcion && <p><strong>Descripción:</strong> {s.descripcion}</p>}
