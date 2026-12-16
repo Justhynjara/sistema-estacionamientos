@@ -4,6 +4,7 @@ import {app,corsOrigin} from './app.js';
 import {env,problemasDeConfiguracion} from './config/env.js';
 import {logger} from './config/logger.js';
 import {runMigrations} from './db/migrate.js';
+import {startLiquidacionSweeper} from './services/liquidacion.service.js';
 import {registerSockets} from './sockets/parking.socket.js';
 import {setIO} from './sockets/io.js';
 import {startReservationSweeper} from './services/ticket.service.js';
@@ -36,6 +37,7 @@ async function start(){
   }
   startReservationSweeper(logger);
   startPaymentSweeper(logger);
+  startLiquidacionSweeper(logger);
   // Una muestra de conectados cada 10 s para el gráfico de los últimos 30 min del panel "En vivo".
   setInterval(()=>presencia.muestrear(),10000).unref();
   auditarSeguridadInicial(logger).catch(err=>logger.error({err},'No se pudo auditar la configuración de seguridad'));

@@ -30,11 +30,14 @@ async function handleWebpayReturn(req,res){
   const token=req.body?.token_ws || req.query?.token_ws;
   const abortado=req.body?.TBK_TOKEN || req.query?.TBK_TOKEN;
   if(!token || abortado){
-    // TBK_TOKEN presente = el usuario abortó el pago en Webpay.
+    // TBK_TOKEN presente = el usuario abortó el pago en Webpay. Las órdenes de liquidación empiezan con "L".
+    const orden=String(req.body?.TBK_ORDEN_COMPRA || req.query?.TBK_ORDEN_COMPRA || '');
+    if(orden.startsWith('L')) return res.redirect(`${env.frontendUrl}/?liquidacion=cancelada`);
     return res.redirect(`${env.frontendUrl}/?pago=cancelado`);
   }
   try{
-    const {aprobado,reembolsado,monto,buyOrder,codigoQr,error}=await confirmPayment(token);
+    const {tipo,aprobado,reembolsado,monto,buyOrder,codigoQr,error}=await confirmPayment(token);
+    if(tipo==='LIQUIDACION') return res.redirect(`${env.frontendUrl}/?liquidacion=${aprobado?'pagada':'rechazada'}`);
     if(aprobado) return res.redirect(`${env.frontendUrl}/?pago=aprobado&reserva=${codigoQr}`);
     // Pago aprobado pero sin cupo: "reembolsado" si Webpay ya anuló el cargo; "sin_cupo" si la
     // anulación quedó pendiente (se reintenta sola), con la orden de compra para que el conductor

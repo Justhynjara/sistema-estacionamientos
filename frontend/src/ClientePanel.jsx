@@ -17,6 +17,7 @@ import Icon from './Icon.jsx';
 import TabsBase from './Tabs.jsx';
 import Capacidad from './Capacidad.jsx';
 import Estadisticas from './Estadisticas.jsx';
+import PagosTab from './PagosTab.jsx';
 
 // Un poco menos que el plazo del servidor (3 min), para no confirmar con una cotización que vence en el camino.
 const COTIZACION_VIGENTE_MS = 170000;
@@ -30,7 +31,7 @@ const ESTADO_TICKET = {
   CANCELADO: { texto: 'Cancelado', cls: 'off' }
 };
 
-const TABS = [['estacionamientos', 'Mis estacionamientos', 'building'], ['dashboard', 'Dashboard de tickets', 'chart']];
+const TABS = [['estacionamientos', 'Mis estacionamientos', 'building'], ['dashboard', 'Dashboard de tickets', 'chart'], ['pagos', 'Pagos', 'card']];
 function Tabs({ tab, setTab }) {
   return <TabsBase tabs={TABS} tab={tab} setTab={setTab} label="Secciones del panel" />;
 }
@@ -744,8 +745,8 @@ function DashboardTab({ parking }) {
   );
 }
 
-export default function ClientePanel({ ticketInicial = null, onTicketConsumido }) {
-  const [tab, setTab] = useState('estacionamientos');
+export default function ClientePanel({ ticketInicial = null, onTicketConsumido, tabInicial = 'estacionamientos', avisoPago }) {
+  const [tab, setTab] = useState(tabInicial);
   const [parking, setParking] = useState([]);
   const reloadParking = () => api.get('/parking/mine').then(r => setParking(r.data));
   useEffect(() => { reloadParking(); }, []);
@@ -755,6 +756,7 @@ export default function ClientePanel({ ticketInicial = null, onTicketConsumido }
       <Tabs tab={tab} setTab={setTab} />
       {tab === 'estacionamientos' && <EstacionamientosTab parking={parking} reloadParking={reloadParking} ticketInicial={ticketInicial} onTicketConsumido={onTicketConsumido} />}
       {tab === 'dashboard' && <DashboardTab parking={parking} />}
+      {tab === 'pagos' && <PagosTab avisoPago={avisoPago} />}
     </div>
   );
 }

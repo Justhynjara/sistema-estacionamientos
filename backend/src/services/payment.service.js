@@ -6,6 +6,7 @@ import { logger } from '../config/logger.js';
 import { webpayTransaction } from './webpay.service.js';
 import { reserveTicket, getReservationTtlMin, exigirPatenteLibre } from './ticket.service.js';
 import { motivoNoReservable } from '../utils/horario.js';
+import { registrarAuditoria } from './audit.service.js';
 
 const STALE_PAYMENT_MIN = 30; // Transbank invalida el token bastante antes de esto.
 
@@ -27,6 +28,7 @@ export function startPaymentSweeper(logger) {
   setInterval(() => {
     releaseStalePayments().catch(err => logger?.error({ err }, 'Error liberando pagos vencidos'));
     retryPendingRefunds().catch(err => logger?.error({ err }, 'Error reintentando reembolsos pendientes'));
+    conciliarPagosLiquidacion().catch(err => logger?.error({ err }, 'Error conciliando pagos de liquidaciones'));
   }, 5 * 60000);
 }
 
@@ -68,9 +70,10 @@ export async function startReservationPayment(estacionamientoId, patente) {
 // ticket.service.closeTicket). El único pago real que sigue pasando por Transbank es el
 // micropago anti-fraude de la reserva pública (startReservationPayment más arriba).
 export async function confirmPayment(token) {
-  const p = await pool.query(`SELECT * FROM payments WHERE token = $1 AND tipo='RESERVA'`, [token]);
+  const p = await pool.query(`SELECT * FROM payments WHERE token = $1 AND tipo IN ('RESERVA','LIQUIDACION')`, [token]);
   if (!p.rowCount) throw new ErrorNegocio('Pago no encontrado');
   const payment = p.rows[0];
+  if (payment.tipo === 'LIQUIDACION') return { tipo: 'LIQUIDACION', ...(await confirmarPagoLiquidacion(payment)) };
 
   // Recargar la página de retorno (o un reintento de Transbank) trae el mismo token: se responde
   // con el resultado ya guardado en vez de confirmar otra vez y arriesgar una segunda reserva.
@@ -122,14 +125,14 @@ async function anularEnWebpay(tx, payment) {
   await marcarReembolsado(payment.id, r.type);
 }
 
-async function reembolsar(tx, payment) {
+export async function reembolsar(tx, payment) {
   try {
     await anularEnWebpay(tx, payment);
     return true;
   } catch (err) {
     // El conductor sigue con el cargo: queda pendiente para que retryPendingRefunds lo reintente.
     await pool.query(`UPDATE payments SET estado='REEMBOLSO_PENDIENTE' WHERE id=$1`, [payment.id]);
-    logger.error({ err, paymentId: payment.id, buyOrder: payment.buy_order }, 'No se pudo reembolsar un pago de reserva sin cupo');
+    logger.error({ err, paymentId: payment.id, buyOrder: payment.buy_order }, 'No se pudo reembolsar un pago (reserva sin cupo o liquidación ya pagada)');
     return false;
   }
 }
@@ -162,4 +165,91 @@ export async function retryPendingRefunds() {
     }
   }
   return reembolsados;
+}
+
+// Retorno de Webpay del pago de una liquidación. Si al aprobarse la liquidación ya estaba pagada
+// (el dueño inició dos pagos), se anula este cargo en vez de cobrar dos veces.
+async function confirmarPagoLiquidacion(payment) {
+  const monto = Number(payment.monto);
+  // Una vuelta repetida, o la primera tras una caída entre la confirmación y la marca: se aplica de nuevo (es idempotente).
+  if (payment.estado === 'APROBADO') return aplicarPagoLiquidacion(payment);
+  if (payment.estado === 'REEMBOLSADO' || payment.estado === 'REEMBOLSO_PENDIENTE') return { aprobado: true, monto };
+  if (payment.estado !== 'INICIADO') return { aprobado: false, monto };
+
+  const tx = webpayTransaction();
+  const result = await tx.commit(payment.token);
+  const aprobado = result.response_code === 0 && result.status === 'AUTHORIZED';
+  await pool.query(
+    `UPDATE payments SET estado=$1, response_code=$2, authorization_code=$3 WHERE id=$4`,
+    [aprobado ? 'APROBADO' : 'RECHAZADO', result.response_code, result.authorization_code, payment.id]
+  );
+  if (!aprobado) return { aprobado: false, monto };
+  return aplicarPagoLiquidacion(payment, tx);
+}
+
+// Aplica un pago APROBADO a su liquidación. Idempotente: corre en el retorno, en una recarga y en el barrido.
+// Si la liquidación ya quedó saldada con otro pago (o el administrador la marcó pagada), este cargo se anula.
+async function aplicarPagoLiquidacion(payment, tx = webpayTransaction()) {
+  const monto = Number(payment.monto);
+  const client = await pool.connect();
+  let resultado = 'duplicado';
+  let clienteId = null;
+  try {
+    await client.query('BEGIN');
+    const l = await client.query('SELECT estado, cliente_id, pagada_con FROM liquidaciones WHERE id=$1 FOR UPDATE', [payment.liquidacion_id]);
+    const fila = l.rows[0];
+    clienteId = fila?.cliente_id || null;
+    if (fila?.pagada_con === payment.id) resultado = 'ya_aplicado';
+    else if (fila?.estado === 'PENDIENTE') {
+      await client.query(`UPDATE liquidaciones SET estado='PAGADA', pagada_en=NOW(), pagada_con=$2 WHERE id=$1`, [payment.liquidacion_id, payment.id]);
+      resultado = 'pagada';
+    }
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK'); throw e; }
+  finally { client.release(); }
+
+  if (resultado === 'pagada') {
+    await registrarAuditoria(clienteId, 'liquidacion.pagar', 'liquidacion', payment.liquidacion_id, { monto, buyOrder: payment.buy_order, via: 'webpay' });
+  }
+  if (resultado !== 'duplicado') return { aprobado: true, monto };
+  const reembolsado = await reembolsar(tx, payment);
+  return { aprobado: true, monto, reembolsado };
+}
+
+// Barrido de pagos de liquidaciones que quedaron a medio camino:
+// 1) APROBADO pero sin aplicar (el servidor cayó entre la confirmación y la marca);
+// 2) INICIADO/EXPIRADO recientes cuya confirmación sí llegó a Transbank pero la respuesta se perdió.
+// Solo se revisan los de la última hora y media: una respuesta perdida ocurre al volver de Webpay.
+export async function conciliarPagosLiquidacion() {
+  const sinAplicar = await pool.query(
+    `SELECT p.* FROM payments p JOIN liquidaciones l ON l.id = p.liquidacion_id
+      WHERE p.tipo='LIQUIDACION' AND p.estado='APROBADO' AND l.pagada_con IS DISTINCT FROM p.id`
+  );
+  for (const payment of sinAplicar.rows) {
+    await aplicarPagoLiquidacion(payment).catch(err =>
+      logger.error({ err, paymentId: payment.id, buyOrder: payment.buy_order }, 'No se pudo aplicar un pago de liquidación'));
+  }
+
+  const dudosos = await pool.query(
+    `SELECT * FROM payments
+      WHERE tipo='LIQUIDACION' AND estado IN ('INICIADO','EXPIRADO')
+        AND created_at BETWEEN NOW() - interval '90 minutes' AND NOW() - interval '10 minutes'`
+  );
+  for (const payment of dudosos.rows) {
+    const tx = webpayTransaction();
+    try {
+      let r;
+      try { r = await tx.commit(payment.token); }
+      catch { r = await tx.status(payment.token); } // ya confirmada antes (o vencida): se consulta su estado
+      if (!(r?.response_code === 0 && r?.status === 'AUTHORIZED')) continue;
+      const act = await pool.query(
+        `UPDATE payments SET estado='APROBADO', response_code=$2, authorization_code=$3
+          WHERE id=$1 AND estado IN ('INICIADO','EXPIRADO') RETURNING *`,
+        [payment.id, r.response_code, r.authorization_code ?? null]
+      );
+      if (act.rowCount) await aplicarPagoLiquidacion(act.rows[0], tx);
+    } catch (err) {
+      logger.error({ err, paymentId: payment.id, buyOrder: payment.buy_order }, 'No se pudo conciliar un pago de liquidación');
+    }
+  }
 }

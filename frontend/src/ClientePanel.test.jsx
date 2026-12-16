@@ -325,4 +325,15 @@ describe('ClientePanel — leer la patente con la cámara', () => {
     await user.type(screen.getByLabelText('Patente del vehículo'), 'ab1234');
     expect(screen.getByLabelText('Patente del vehículo')).toHaveValue('ab1234');
   });
+
+  test('al volver de Webpay abre la pestaña Pagos con el aviso del resultado', async () => {
+    api.get.mockImplementation(url => {
+      if (url === '/liquidaciones') return Promise.resolve({ data: { liquidaciones: [], enCurso: { periodo: '2026-12', ingresos: 0, comision_estimada: 0, saldo_estimado: 0 } } });
+      if (url === '/parking/mine') return Promise.resolve({ data: parking });
+      return Promise.resolve({ data: [] });
+    });
+    render(<ClientePanel tabInicial="pagos" avisoPago="pagada" />);
+    expect(screen.getByRole('tab', { name: /pagos/i })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('status')).toHaveTextContent(/pago recibido/i);
+  });
 });

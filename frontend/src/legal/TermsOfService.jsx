@@ -23,7 +23,7 @@ export default function TermsOfService() {
       <h3>2. Cuentas y roles</h3>
       <ul>
         <li><strong>Usuario:</strong> busca estacionamiento y puede reservar un cupo sin crear cuenta.</li>
-        <li><strong>Cliente:</strong> dueño de uno o más estacionamientos; emite y cobra tickets, valida reservas. Antes de usar su panel firma un contrato de uso de la plataforma, que detalla sus obligaciones y su responsabilidad sobre los vehículos que recibe.</li>
+        <li><strong>Cliente:</strong> dueño de uno o más estacionamientos; emite y cobra tickets, valida reservas. Antes de usar su panel firma un contrato de uso de la plataforma, que detalla sus obligaciones y su responsabilidad sobre los vehículos que recibe. Cada mes ve en su panel la liquidación de la comisión que establece ese contrato y puede pagarla con Webpay Plus.</li>
         <li><strong>Administrador:</strong> registra estacionamientos y usuarios, y supervisa el sistema.</li>
         <li><strong>Soporte:</strong> revisa las postulaciones de nuevos estacionamientos.</li>
       </ul>
