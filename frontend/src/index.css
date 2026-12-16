@@ -1103,6 +1103,15 @@ body:has(.cookie-notice){padding-bottom:var(--aviso-cookies, 0px)}
    en monoespaciada y agrupados, como en GitHub: se copian a mano sin confundir caracteres. */
 .seguridad-cuenta{display:grid;gap:12px}
 .seguridad-cuenta .qr{justify-self:start}
+.reportar-problema{display:grid;gap:12px}
+.reportar-form{display:grid;gap:6px;max-width:40rem}
+.reportar-form button[type=submit]{justify-self:start;margin-top:6px}
+.reportar-form textarea{resize:vertical;min-height:7rem}
+.reportes-lista{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.reportes-lista li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
+.reportes-lista li > span:nth-child(2){overflow-wrap:anywhere}
+.reportes-lista li > .small{grid-column:2}
+.reportes-lista li > .badge{grid-column:3;grid-row:1}
 .mfa-pasos{margin:0;padding-left:20px}
 .mfa-clave{font-size:15px;letter-spacing:.08em;background:var(--panel-alt);border:1px solid var(--rule);border-radius:6px;padding:8px 12px;justify-self:start;user-select:all;overflow-wrap:anywhere}
 .mfa-respaldo{list-style:none;margin:0;padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 16px;background:var(--panel-alt);border:1px solid var(--rule);border-radius:6px;font-size:15px;letter-spacing:.06em}

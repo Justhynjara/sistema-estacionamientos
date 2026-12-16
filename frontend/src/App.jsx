@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {api,guardarSesionNativa} from './services/api.js';
 import AdminPanel from './AdminPanel.jsx';
 import SeguridadCuenta from './SeguridadCuenta.jsx';
+import ReportarProblema from './ReportarProblema.jsx';
 import { seccionActual, usePresencia } from './utils/presencia.js';
 import ClientePanel from './ClientePanel.jsx';
 import BuscarCercanos from './BuscarCercanos.jsx';
@@ -36,7 +37,7 @@ function iniciales(nombre=''){
   return nombre.trim().split(/\s+/).slice(0,2).map(p=>p[0]||'').join('').toUpperCase();
 }
 
-function Header({user,onSalir,onAcceso,onPostular,onSeguridad,saludo}){
+function Header({user,onSalir,onAcceso,onPostular,onSeguridad,onReportar,saludo}){
   return <header className="site-header">
     <a className="brand" href="/"><SignE/>Estacionados</a>
     {saludo && user && <span className="saludo"><span className="avatar" aria-hidden="true">{iniciales(user.nombre)}</span>Hola, {user.nombre}</span>}
@@ -44,6 +45,7 @@ function Header({user,onSalir,onAcceso,onPostular,onSeguridad,saludo}){
       {user
         ? <>
             <span className="role-pill">{NOMBRE_ROL[user.rol]||user.rol}</span>
+            {onReportar && <button type="button" className="secondary small" onClick={onReportar} aria-label="Reportar un problema"><Icon name="flag" size={16}/><span className="opcional">Reportar un problema</span></button>}
             {onSeguridad && <button type="button" className="secondary small" onClick={onSeguridad} aria-label="Seguridad de la cuenta"><Icon name="shield" size={16}/><span className="opcional">Seguridad</span></button>}
             <button type="button" className="secondary small" onClick={onSalir}><Icon name="logout" size={16}/>Salir</button>
           </>
@@ -316,6 +318,7 @@ function App(){
  const [mostrarSolicitud,setMostrarSolicitud]=useState(()=>new URLSearchParams(window.location.search).has('postular'));
  const [sesionExpirada,setSesionExpirada]=useState(false);
  const [verSeguridad,setVerSeguridad]=useState(false);
+ const [verReporte,setVerReporte]=useState(false);
  // La pantalla de seguridad es de la sesión: al salir (o expirar) se cierra, para que la próxima
  // persona que entre en este equipo no la encuentre abierta.
  useEffect(()=>{ if(!user) setVerSeguridad(false); },[user]);
@@ -553,7 +556,7 @@ function App(){
 
  // Paneles con sesión: barra flotante con saludo, titular sobre el azul de la marca y tarjetas de vidrio.
  return <div className="vidrio">
-   <Header user={user} onSalir={salir} onSeguridad={()=>setVerSeguridad(v=>!v)} saludo/>
+   <Header user={user} onSalir={salir} onSeguridad={()=>setVerSeguridad(v=>!v)} onReportar={['USUARIO','CLIENTE'].includes(user.rol)?()=>setVerReporte(v=>!v):undefined} saludo/>
    <PagoBanner estado={pago?.estado} monto={pago?.monto} orden={pago?.orden} onClose={()=>setPago(null)}/>
    <main className="container">
      <div className="vidrio-cabeza">
@@ -561,6 +564,7 @@ function App(){
        {BAJADA_PANEL[user.rol] && <p>{BAJADA_PANEL[user.rol]}</p>}
      </div>
      {verSeguridad && <SeguridadCuenta onCerrar={()=>setVerSeguridad(false)}/>}
+     {verReporte && ['USUARIO','CLIENTE'].includes(user.rol) && <ReportarProblema rol={user.rol} onCerrar={()=>setVerReporte(false)}/>}
      {user.rol==='ADMIN'
        ? <AdminPanel user={user}/>
        : user.rol==='CLIENTE'
