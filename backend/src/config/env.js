@@ -1,5 +1,22 @@
 import 'dotenv/config';
 
+// Función (declarada antes de usarse en `env`) para poder probar la lectura sin tocar process.env.
+export function leerConfigJira(vars) {
+  return {
+    baseUrl: (vars.JIRA_BASE_URL || '').trim().replace(/\/+$/, ''),
+    email: (vars.JIRA_EMAIL || '').trim(),
+    apiToken: (vars.JIRA_API_TOKEN || '').trim(),
+    projectKey: (vars.JIRA_PROJECT_KEY || '').trim(),
+    issueType: (vars.JIRA_ISSUE_TYPE || '').trim() || 'Task'
+  };
+}
+
+// Sin las cuatro variables, los reportes se guardan igual y quedan pendientes de enviarse a Jira.
+export function jiraConfigurado(e = env) {
+  const { baseUrl, email, apiToken, projectKey } = e.jira;
+  return Boolean(baseUrl && email && apiToken && projectKey);
+}
+
 const defaultClientUrls = [
   'http://localhost:5173',
   'http://localhost',
@@ -38,6 +55,8 @@ export const env = {
   // Alerta opcional de errores 500: URL de un webhook entrante de Slack, o de Discord
   // agregando "/slack" al final de su URL de webhook (Discord entiende el formato de Slack).
   errorWebhookUrl: process.env.ERROR_WEBHOOK_URL || '',
+  // Jira Cloud para los reportes de problemas (opcional; ver jiraConfigurado()).
+  jira: leerConfigJira(process.env),
   webpay: {
     commerceCode: process.env.WEBPAY_COMMERCE_CODE || '',
     apiKey: process.env.WEBPAY_API_KEY || '',
