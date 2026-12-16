@@ -217,6 +217,12 @@ describe('reportes de problemas', () => {
       assert.ok(textos.some(t => t.includes('sin cuenta')));
       assert.equal(correo.mock.callCount(), 1);
       assert.equal(correo.mock.calls[0].arguments[0].to, datos.email);
+      // Sin cuenta nadie verificó el correo: el mensaje no repite nada escrito en el formulario,
+      // para que no sirva para mandar texto propio a un tercero desde nuestro dominio.
+      const mail = correo.mock.calls[0].arguments[0];
+      assert.doesNotMatch(mail.html, /Pedro Soto/);
+      assert.doesNotMatch(mail.subject, /Pedro/);
+      assert.doesNotMatch(mail.html, /Mis reportes/);
     });
 
     test('campo trampa lleno: responde igual pero no guarda nada', async () => {

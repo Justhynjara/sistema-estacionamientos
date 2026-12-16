@@ -84,7 +84,8 @@ export async function enviarReporte(id) {
       const { key } = await clienteJira.crear(construirIssue(rep, ctx));
       await client.query(
         `UPDATE reportes_soporte SET jira_key=$2, envio='ENVIADO', ultimo_error=NULL, updated_at=NOW() WHERE id=$1`, [id, key]);
-      enviado = { key, email: ctx.email, nombre: ctx.nombre, categoria: rep.categoria };
+      // Sin cuenta el correo no está verificado: el mensaje no lleva el nombre escrito en el formulario.
+      enviado = { key, email: ctx.email, nombre: sinCuenta ? null : ctx.nombre, categoria: rep.categoria, sinCuenta };
     } catch (err) {
       await client.query(
         `UPDATE reportes_soporte SET intentos=intentos+1, ultimo_error=$2, updated_at=NOW() WHERE id=$1`,
@@ -105,15 +106,15 @@ export async function enviarReporte(id) {
   return Boolean(enviado);
 }
 
-async function enviarConfirmacion({ key, email, nombre, categoria }) {
+async function enviarConfirmacion({ key, email, nombre, categoria, sinCuenta }) {
   // El asunto no lleva texto del usuario; la clave de Jira se valida por si acaso.
   const clave = CLAVE_JIRA.test(key) ? key : '';
   await sendMail({
     to: email,
     subject: clave ? `Recibimos tu reporte ${clave}` : 'Recibimos tu reporte',
-    html: `<p>Hola ${escapeHtml(nombre || '')},</p>
+    html: `<p>${nombre ? `Hola ${escapeHtml(nombre)},` : 'Hola,'}</p>
 <p>Recibimos tu reporte${clave ? ` <strong>${escapeHtml(clave)}</strong>` : ''} (${escapeHtml(CATEGORIAS[categoria] || categoria)}). Nuestro equipo de soporte lo revisará y te contactará si necesita más información.</p>
-<p>Puedes ver su estado en «Reportar un problema» → «Mis reportes» en <a href="${escapeHtml(env.frontendUrl)}">${escapeHtml(env.frontendUrl)}</a>.</p>
+${sinCuenta ? '' : `<p>Puedes ver su estado en «Reportar un problema» → «Mis reportes» en <a href="${escapeHtml(env.frontendUrl)}">${escapeHtml(env.frontendUrl)}</a>.</p>`}
 <p>Equipo Estacionados</p>`
   });
 }
