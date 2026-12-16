@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from './services/api.js';
 import Icon from './Icon.jsx';
 
-// Reportar un problema (conductores y dueños). Cada reporte se convierte en un ticket de soporte en
-// Jira; aquí se ve el número cuando ya existe y su estado.
+// Reportar un problema. Cada reporte se convierte en un ticket de soporte en Jira.
+// - Con sesión (dueños): datos de la cuenta, estacionamiento opcional y «Mis reportes» con su estado.
+// - `publico` (conductores, que usan la web sin cuenta): piden nombre y correo; el seguimiento va por correo.
 
 const CATEGORIAS = [
   ['PAGO', 'Pago'],
@@ -16,13 +17,18 @@ const NOMBRE_CATEGORIA = Object.fromEntries(CATEGORIAS);
 const NOMBRE_ESTADO = { RECIBIDO: 'Recibido', EN_CURSO: 'En curso', RESUELTO: 'Resuelto' };
 const CLASE_ESTADO = { RECIBIDO: 'info', EN_CURSO: 'info', RESUELTO: 'ok' };
 const MAX_DETALLE = 2000;
-const VACIO = { categoria: '', asunto: '', detalle: '', referencia: '', estacionamientoId: '' };
+const VACIO = { nombre: '', email: '', categoria: '', asunto: '', detalle: '', referencia: '', estacionamientoId: '', sitio: '' };
+const CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const mensajeError = (err, porDefecto) =>
   err?.response?.data?.detalles?.[0]?.mensaje || err?.response?.data?.error || porDefecto;
 const fecha = iso => new Date(iso).toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
-function validar(f) {
+function validar(f, publico) {
+  if (publico) {
+    if (f.nombre.trim().length < 2) return 'Escribe tu nombre.';
+    if (!CORREO.test(f.email.trim())) return 'Escribe un correo válido para poder responderte.';
+  }
   if (!f.categoria) return 'Elige una categoría.';
   const asunto = f.asunto.trim().length;
   if (asunto < 5 || asunto > 120) return 'El asunto debe tener entre 5 y 120 caracteres.';
@@ -32,42 +38,55 @@ function validar(f) {
   return '';
 }
 
-export default function ReportarProblema({ rol, onCerrar }) {
-  const esDueno = rol === 'CLIENTE';
-  const [form, setForm] = useState(VACIO);
+export default function ReportarProblema({ rol, publico = false, referenciaInicial = '', onCerrar }) {
+  const esDueno = !publico && rol === 'CLIENTE';
+  const [form, setForm] = useState(() => ({ ...VACIO, referencia: referenciaInicial || '' }));
   const [recintos, setRecintos] = useState([]);
   const [reportes, setReportes] = useState(null);
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const mensajeRef = useRef(null);
+
+  // El aviso está arriba del formulario; en el celular el botón Enviar queda lejos, así que se lleva
+  // la vista hasta el mensaje (éxito o error) para que no pase inadvertido.
+  useEffect(() => {
+    if (aviso || error) mensajeRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  }, [aviso, error]);
 
   const cargarReportes = () => api.get('/reportes/mios')
     .then(r => setReportes(r.data || []))
     .catch(() => setReportes([]));
 
   useEffect(() => {
+    if (publico) return;
     cargarReportes();
     if (esDueno) api.get('/parking/mine').then(r => setRecintos(r.data || [])).catch(() => setRecintos([]));
-  }, [esDueno]);
+  }, [esDueno, publico]);
 
   const cambiar = campo => e => setForm(f => ({ ...f, [campo]: e.target.value }));
 
   async function enviar(e) {
     e.preventDefault();
     setError(''); setAviso('');
-    const problema = validar(form);
+    const problema = validar(form, publico);
     if (problema) { setError(problema); return; }
     const cuerpo = { categoria: form.categoria, asunto: form.asunto.trim(), detalle: form.detalle.trim() };
+    if (publico) {
+      cuerpo.nombre = form.nombre.trim();
+      cuerpo.email = form.email.trim();
+      if (form.sitio) cuerpo.sitio = form.sitio;
+    }
     if (!esDueno && form.referencia.trim()) cuerpo.referencia = form.referencia.trim();
     if (esDueno && form.estacionamientoId) cuerpo.estacionamientoId = form.estacionamientoId;
     setEnviando(true);
     try {
-      const r = await api.post('/reportes', cuerpo);
+      const r = await api.post(publico ? '/reportes/publico' : '/reportes', cuerpo);
       setAviso(r.data?.jiraKey
         ? `Recibimos tu reporte ${r.data.jiraKey}. Te enviamos la confirmación a tu correo.`
         : 'Recibimos tu reporte. Te enviaremos la confirmación a tu correo con su número.');
       setForm(VACIO);
-      cargarReportes();
+      if (!publico) cargarReportes();
     } catch (err) {
       setError(mensajeError(err, 'No pudimos enviar tu reporte. Intenta de nuevo en unos minutos.'));
     } finally {
@@ -82,10 +101,23 @@ export default function ReportarProblema({ rol, onCerrar }) {
         {onCerrar && <button type="button" className="secondary small" onClick={onCerrar}>Cerrar</button>}
       </div>
       <p className="muted">Cuéntanos qué pasó. Nuestro equipo de soporte lo revisará y te escribirá a tu correo si necesita más información.</p>
-      {error && <p className="badge off" role="alert">{error}</p>}
-      {aviso && <p className="badge ok" role="status">{aviso}</p>}
+      <div ref={mensajeRef} className="reportar-mensajes">
+        {error && <p className="badge off" role="alert">{error}</p>}
+        {aviso && <p className="badge ok" role="status">{aviso}</p>}
+      </div>
 
       <form className="reportar-form" onSubmit={enviar} noValidate>
+        {publico && <>
+          <label htmlFor="rep-nombre">Tu nombre</label>
+          <input id="rep-nombre" value={form.nombre} onChange={cambiar('nombre')} maxLength={120} autoComplete="name" />
+          <label htmlFor="rep-email">Tu correo</label>
+          <input id="rep-email" type="email" value={form.email} onChange={cambiar('email')} maxLength={180} autoComplete="email" />
+          {/* Campo trampa: invisible para personas y lectores de pantalla; los bots lo rellenan. */}
+          <div className="campo-trampa" aria-hidden="true">
+            <label htmlFor="rep-sitio">Sitio web</label>
+            <input id="rep-sitio" name="sitio" tabIndex={-1} autoComplete="off" value={form.sitio} onChange={cambiar('sitio')} />
+          </div>
+        </>}
         <label htmlFor="rep-categoria">Categoría</label>
         <select id="rep-categoria" value={form.categoria} onChange={cambiar('categoria')}>
           <option value="">Elige una categoría</option>
@@ -116,6 +148,7 @@ export default function ReportarProblema({ rol, onCerrar }) {
         <button type="submit" disabled={enviando}>{enviando ? 'Enviando…' : 'Enviar reporte'}</button>
       </form>
 
+      {!publico && <>
       <h4>Mis reportes</h4>
       {reportes === null && <p className="muted">Cargando…</p>}
       {reportes?.length === 0 && <p className="muted">Aún no has enviado reportes.</p>}
@@ -131,6 +164,7 @@ export default function ReportarProblema({ rol, onCerrar }) {
           ))}
         </ul>
       )}
+      </>}
     </section>
   );
 }

@@ -548,6 +548,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
   .site-header{padding:10px 16px;flex-wrap:nowrap}
   .site-header .brand{font-size:.9rem;line-height:1.15;min-width:0}
   .site-header .navlink.opcional{display:none}
+  .site-header .navlink.reportar .texto{display:none}
+  .site-header .navlink.reportar{min-width:44px;min-height:44px;justify-content:center}
   .sign-band{padding:20px 16px}
   .sign-band h1{font-size:1.7rem}
   .pago-banner{padding:0 16px}
@@ -1107,6 +1109,8 @@ body:has(.cookie-notice){padding-bottom:var(--aviso-cookies, 0px)}
 .reportar-form{display:grid;gap:6px;max-width:40rem}
 .reportar-form button[type=submit]{justify-self:start;margin-top:6px}
 .reportar-form textarea{resize:vertical;min-height:7rem}
+.reportar-mensajes:empty{display:none}
+.campo-trampa{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
 .reportes-lista{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .reportes-lista li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}
 .reportes-lista li > span:nth-child(2){overflow-wrap:anywhere}

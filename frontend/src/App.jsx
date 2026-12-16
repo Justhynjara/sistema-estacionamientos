@@ -50,6 +50,7 @@ function Header({user,onSalir,onAcceso,onPostular,onSeguridad,onReportar,saludo}
             <button type="button" className="secondary small" onClick={onSalir}><Icon name="logout" size={16}/>Salir</button>
           </>
         : <>
+            {onReportar && <button type="button" className="navlink reportar" onClick={onReportar} aria-label="Reportar un problema"><Icon name="flag" size={16}/><span className="texto">Reportar un problema</span></button>}
             {onPostular && <button type="button" className="navlink opcional" onClick={onPostular}>Postular mi estacionamiento</button>}
             {onAcceso && <button type="button" className="secondary small" onClick={onAcceso}><Icon name="key" size={16}/>Acceso dueños</button>}
           </>}
@@ -509,8 +510,9 @@ function App(){
  // cae directo al cobro más abajo (ClientePanel).
  if(ticketCodigo && (!user || user.rol!=='CLIENTE')){
    return <div className="vidrio">
-     <Header user={user} onSalir={salir}/>
+     <Header user={user} onSalir={salir} onReportar={user ? undefined : ()=>setVerReporte(v=>!v)}/>
      <main className="container">
+       {verReporte && !user && <ReportarProblema publico referenciaInicial={ticketCodigo} onCerrar={()=>setVerReporte(false)}/>}
        <TicketPublico
          codigo={ticketCodigo}
          onEntrarDueno={user ? undefined : abrirLogin}
@@ -524,13 +526,14 @@ function App(){
 
  if(!user){
    return <div className="vidrio">
-     <Header onAcceso={abrirLogin} onPostular={abrirSolicitud}/>
+     <Header onAcceso={abrirLogin} onPostular={abrirSolicitud} onReportar={()=>setVerReporte(v=>!v)}/>
      <SignBand titulo="Encuentra estacionamiento cerca de tu destino">
        <p><span className="live"><span className="live-dot" aria-hidden="true"/>Cupos en tiempo real</span><br/>Sin registro. Reserva tu cupo por {formatCLP(reservaCfg.monto)}, que se descuentan al salir; el tiempo se cobra desde que reservas.</p>
      </SignBand>
      <PagoBanner estado={pago?.estado} monto={pago?.monto} orden={pago?.orden} onClose={()=>setPago(null)}/>
      {sesionExpirada && <div className="pago-banner"><button type="button" className="badge off" role="alert" onClick={()=>setSesionExpirada(false)} aria-label="Tu sesión expiró. Inicia sesión de nuevo para continuar. Cerrar aviso"><span>Tu sesión expiró. Inicia sesión de nuevo para continuar.</span><Icon name="x" size={16} className="cerrar"/></button></div>}
      <main>
+       {verReporte && <div className="container"><ReportarProblema publico onCerrar={()=>setVerReporte(false)}/></div>}
        <BuscarCercanos reservaCodigoInicial={reservaCodigo} reservaRecienPagada={pago?.estado==='aprobado'}/>
        <section className="owner-strip" aria-labelledby="owner-strip-titulo">
          <div className="inner">

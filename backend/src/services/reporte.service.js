@@ -39,6 +39,24 @@ export async function crearReporte(usuario, datos) {
   return { id, jiraKey: fila.jira_key, estado: 'RECIBIDO' };
 }
 
+// Conductores sin cuenta (la web no les pide registrarse). Se registra como rol USUARIO, sin
+// usuario_id y con el contacto escrito en el formulario. No devuelve el id: no hay "Mis reportes".
+export async function crearReportePublico(datos) {
+  const r = await pool.query(
+    `INSERT INTO reportes_soporte(usuario_id,rol,categoria,asunto,detalle,referencia,contacto_nombre,contacto_email)
+     VALUES(NULL,'USUARIO',$1,$2,$3,$4,$5,$6) RETURNING id`,
+    [datos.categoria, datos.asunto, datos.detalle, datos.referencia || null, datos.nombre, datos.email]
+  );
+  const id = r.rows[0].id;
+  await registrarAuditoria(null, 'CREAR_REPORTE_PUBLICO', 'reporte_soporte', id, { categoria: datos.categoria });
+
+  try { await enviarReporte(id); }
+  catch (err) { logger.error({ err, reporteId: id }, 'No se pudo enviar el reporte a Jira'); }
+
+  const fila = (await pool.query('SELECT jira_key FROM reportes_soporte WHERE id=$1', [id])).rows[0];
+  return { jiraKey: fila.jira_key, estado: 'RECIBIDO' };
+}
+
 // Envía un reporte PENDIENTE a Jira. La fila queda bloqueada mientras dura la llamada, y otro envío
 // simultáneo (el reintento periódico, otra instancia) la salta: un reporte nunca crea dos tickets.
 // Devuelve true si este llamado creó el ticket.
@@ -56,15 +74,17 @@ export async function enviarReporte(id) {
         FOR UPDATE OF rs SKIP LOCKED`, [id]);
     if (!r.rowCount) { await client.query('ROLLBACK'); return false; }
     const rep = r.rows[0];
+    // Con sesión: datos de la cuenta. Sin cuenta: lo escrito en el formulario público.
+    const sinCuenta = !rep.usuario_id && Boolean(rep.contacto_email);
     const ctx = {
-      nombre: rep.u_nombre, email: rep.u_email,
+      nombre: rep.u_nombre || rep.contacto_nombre, email: rep.u_email || rep.contacto_email, sinCuenta,
       estacionamiento: rep.e_nombre ? { nombre: rep.e_nombre, direccion: rep.e_direccion } : null
     };
     try {
       const { key } = await clienteJira.crear(construirIssue(rep, ctx));
       await client.query(
         `UPDATE reportes_soporte SET jira_key=$2, envio='ENVIADO', ultimo_error=NULL, updated_at=NOW() WHERE id=$1`, [id, key]);
-      enviado = { key, email: rep.u_email, nombre: rep.u_nombre, categoria: rep.categoria };
+      enviado = { key, email: ctx.email, nombre: ctx.nombre, categoria: rep.categoria };
     } catch (err) {
       await client.query(
         `UPDATE reportes_soporte SET intentos=intentos+1, ultimo_error=$2, updated_at=NOW() WHERE id=$1`,

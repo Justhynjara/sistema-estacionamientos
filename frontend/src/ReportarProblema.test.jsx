@@ -82,6 +82,49 @@ describe('ReportarProblema', () => {
     expect(screen.getByText('No puedo entrar')).toBeInTheDocument();
   });
 
+  describe('sin cuenta (conductores)', () => {
+    test('pide nombre y correo, no carga "Mis reportes" y envía al formulario público', async () => {
+      api.post.mockResolvedValue({ data: { jiraKey: 'SOP-20', estado: 'RECIBIDO' } });
+      const user = userEvent.setup();
+      render(<ReportarProblema publico onCerrar={vi.fn()} />);
+      expect(screen.queryByText('Mis reportes')).not.toBeInTheDocument();
+      expect(api.get).not.toHaveBeenCalled();
+      await user.type(screen.getByLabelText('Tu nombre'), 'Pedro Soto');
+      await user.type(screen.getByLabelText('Tu correo'), 'pedro@demo.cl');
+      await completar(user);
+      await user.click(screen.getByRole('button', { name: /enviar reporte/i }));
+      expect(await screen.findByRole('status')).toHaveTextContent('SOP-20');
+      expect(api.post).toHaveBeenCalledWith('/reportes/publico', {
+        categoria: 'PAGO', asunto: 'El pago no se registró', detalle: 'Pagué con Webpay y el ticket sigue activo.',
+        nombre: 'Pedro Soto', email: 'pedro@demo.cl'
+      });
+    });
+
+    test('correo inválido: error y no envía', async () => {
+      const user = userEvent.setup();
+      render(<ReportarProblema publico onCerrar={vi.fn()} />);
+      await user.type(screen.getByLabelText('Tu nombre'), 'Pedro Soto');
+      await user.type(screen.getByLabelText('Tu correo'), 'pedro@');
+      await completar(user);
+      await user.click(screen.getByRole('button', { name: /enviar reporte/i }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/correo/i);
+      expect(api.post).not.toHaveBeenCalled();
+    });
+
+    test('desde la vista del ticket, el código viene prellenado', () => {
+      render(<ReportarProblema publico referenciaInicial="ABC123" onCerrar={vi.fn()} />);
+      expect(screen.getByLabelText(/código del ticket o reserva/i)).toHaveValue('ABC123');
+    });
+
+    test('incluye un campo trampa oculto para bots', () => {
+      const { container } = render(<ReportarProblema publico onCerrar={vi.fn()} />);
+      const trampa = container.querySelector('input[name="sitio"]');
+      expect(trampa).not.toBeNull();
+      expect(trampa).toHaveAttribute('tabindex', '-1');
+      expect(trampa.closest('[aria-hidden="true"]')).not.toBeNull();
+    });
+  });
+
   test('error de la API (por ejemplo, demasiados reportes) se muestra tal cual', async () => {
     mockGet({ reportes: [] });
     api.post.mockRejectedValue({ response: { status: 429, data: { error: 'Ya enviaste varios reportes en la última hora.' } } });

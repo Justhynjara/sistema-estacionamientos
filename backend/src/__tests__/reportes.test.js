@@ -12,6 +12,8 @@ import { enviarReporte, enviarPendientes, actualizarEstados } from '../services/
 const PREFIJO = `reportes_${Date.now()}`;
 let n = 0;
 let keys = 0;
+// Claves de Jira simuladas únicas por corrida: jira_key es UNIQUE y la base puede tener datos de otras corridas.
+const CORRIDA = Date.now() % 1e9;
 const con = token => ({ Authorization: `Bearer ${token}` });
 
 async function crearUsuario(rol) {
@@ -38,7 +40,7 @@ const BASE = { categoria: 'PAGO', asunto: 'No me cobró bien', detalle: 'Pagué 
 const enviar = (u, cuerpo = BASE) => request(app).post('/api/reportes').set(con(u.token)).send(cuerpo);
 
 function jiraOk() {
-  return mock.method(clienteJira, 'crear', async () => ({ key: `SOP-${++keys}` }));
+  return mock.method(clienteJira, 'crear', async () => ({ key: `SOP-${CORRIDA}${++keys}` }));
 }
 function jiraFalla() {
   return mock.method(clienteJira, 'crear', async () => { throw new Error('Jira respondió 503'); });
@@ -53,6 +55,7 @@ describe('reportes de problemas', () => {
     mock.restoreAll();
     await pool.query(`DELETE FROM reportes_soporte WHERE asunto LIKE $1 OR usuario_id IN (SELECT id FROM usuarios WHERE email LIKE $2)`, [`${PREFIJO}%`, `${PREFIJO}%`]);
     await pool.query(`DELETE FROM reportes_soporte WHERE usuario_id IS NULL AND detalle LIKE $1`, [`%${PREFIJO}%`]);
+    await pool.query(`DELETE FROM reportes_soporte WHERE contacto_email LIKE $1`, [`${PREFIJO}%`]);
     await pool.query(`DELETE FROM audit_log WHERE usuario_id IN (SELECT id FROM usuarios WHERE email LIKE $1)`, [`${PREFIJO}%`]);
     await pool.query(`DELETE FROM estacionamientos WHERE nombre LIKE $1`, [`${PREFIJO}%`]);
     await pool.query(`DELETE FROM contratos WHERE usuario_id IN (SELECT id FROM usuarios WHERE email LIKE $1)`, [`${PREFIJO}%`]);
@@ -117,7 +120,7 @@ describe('reportes de problemas', () => {
     jiraFalla();
     const res = await enviar(u);
     mock.restoreAll();
-    const crear = mock.method(clienteJira, 'crear', async () => { await new Promise(r => setTimeout(r, 150)); return { key: `SOP-${++keys}` }; });
+    const crear = mock.method(clienteJira, 'crear', async () => { await new Promise(r => setTimeout(r, 150)); return { key: `SOP-${CORRIDA}${++keys}` }; });
     const resultados = await Promise.all([enviarReporte(res.body.id), enviarReporte(res.body.id)]);
     assert.equal(crear.mock.callCount(), 1);
     assert.deepEqual(resultados.sort(), [false, true]);
@@ -187,6 +190,59 @@ describe('reportes de problemas', () => {
     const textos = crear.mock.calls.at(-1).arguments[0].fields.description.content.map(p => p.content[0].text);
     assert.ok(textos.includes('Reportado por: Usuario eliminado'));
     assert.equal(correo.mock.callCount(), 0);
+  });
+
+  describe('formulario público (conductores sin cuenta)', () => {
+    let ip = 0;
+    // Cada prueba usa su propia IP para no compartir el contador del límite por IP.
+    const publico = (cuerpo, laIp = `203.0.113.${++ip}`) =>
+      request(app).post('/api/reportes/publico').set('CF-Connecting-IP', laIp).send(cuerpo);
+    const PUB = () => ({ ...BASE, nombre: 'Pedro Soto', email: `${PREFIJO}_pub${++n}@demo.cl`, asunto: `${PREFIJO} público` });
+
+    test('crea el reporte sin sesión, lo envía a Jira con el contacto y confirma por correo', async () => {
+      const crear = jiraOk();
+      const datos = { ...PUB(), referencia: 'XYZ9' };
+      const res = await publico(datos);
+      assert.equal(res.status, 201);
+      assert.match(res.body.jiraKey, /^SOP-\d+$/);
+      assert.equal(res.body.id, undefined);
+      const r = (await pool.query('SELECT * FROM reportes_soporte WHERE contacto_email=$1', [datos.email])).rows[0];
+      assert.equal(r.usuario_id, null);
+      assert.equal(r.rol, 'USUARIO');
+      assert.equal(r.contacto_nombre, 'Pedro Soto');
+      assert.equal(r.envio, 'ENVIADO');
+      const textos = crear.mock.calls[0].arguments[0].fields.description.content.map(p => p.content[0].text);
+      assert.ok(textos.includes('Reportado por: Pedro Soto'));
+      assert.ok(textos.includes(`Correo: ${datos.email}`));
+      assert.ok(textos.some(t => t.includes('sin cuenta')));
+      assert.equal(correo.mock.callCount(), 1);
+      assert.equal(correo.mock.calls[0].arguments[0].to, datos.email);
+    });
+
+    test('campo trampa lleno: responde igual pero no guarda nada', async () => {
+      const crear = jiraOk();
+      const datos = { ...PUB(), sitio: 'http://spam.example' };
+      const res = await publico(datos);
+      assert.equal(res.status, 201);
+      assert.equal((await pool.query('SELECT 1 FROM reportes_soporte WHERE contacto_email=$1', [datos.email])).rowCount, 0);
+      assert.equal(crear.mock.callCount(), 0);
+    });
+
+    test('valida nombre, correo y campos extra; no acepta estacionamiento', async () => {
+      jiraOk();
+      assert.equal((await publico({ ...PUB(), email: 'no-es-correo' })).status, 400);
+      assert.equal((await publico({ ...PUB(), nombre: 'A' })).status, 400);
+      assert.equal((await publico({ ...PUB(), extra: 1 })).status, 400);
+      assert.equal((await publico({ ...PUB(), estacionamientoId: '00000000-0000-0000-0000-000000000000' })).status, 400);
+    });
+
+    test('máximo 3 reportes públicos por IP por hora', async () => {
+      jiraOk();
+      for (let i = 0; i < 3; i++) assert.equal((await publico(PUB(), '198.51.100.7')).status, 201);
+      const cuarto = await publico(PUB(), '198.51.100.7');
+      assert.equal(cuarto.status, 429);
+      assert.ok(cuarto.body.error);
+    });
   });
 
   test('Mis reportes: solo los propios, sin datos internos, con estado legible', async () => {

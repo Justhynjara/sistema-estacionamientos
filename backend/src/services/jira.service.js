@@ -31,7 +31,7 @@ export function construirIssue(reporte, ctx, cfg = env.jira) {
   const datos = [
     `Reportado por: ${unaLinea(ctx.nombre) || 'Usuario eliminado'}`,
     `Correo: ${unaLinea(ctx.email) || '—'}`,
-    `Rol: ${rol.titulo}`
+    `Rol: ${rol.titulo}${ctx.sinCuenta ? ' (sin cuenta, formulario público)' : ''}`
   ];
   if (reporte.referencia) datos.push(`Código del ticket o reserva: ${unaLinea(reporte.referencia)}`);
   if (ctx.estacionamiento) datos.push(`Estacionamiento: ${unaLinea(ctx.estacionamiento.nombre)} (${unaLinea(ctx.estacionamiento.direccion)})`);
