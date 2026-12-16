@@ -22,6 +22,7 @@ export default function PrivacyPolicy() {
         <li><strong>Si postulas tu estacionamiento:</strong> tu nombre, tu RUT, email, teléfono (opcional), la razón social y el RUT de tu empresa si postulas por una, la dirección y coordenadas del lugar, y las fotos que adjuntes. El RUT se usa para completar tu contrato si la postulación se aprueba.</li>
         <li><strong>Ubicación:</strong> si aceptas el permiso de geolocalización de tu navegador para buscar estacionamientos cercanos, esas coordenadas se usan solo para esa búsqueda puntual y no quedan guardadas en nuestros servidores.</li>
         <li><strong>Cámara:</strong> si usas el botón "Escanear" para leer el código QR de un ticket, la imagen de la cámara se procesa solo dentro de tu teléfono para leer el código: no se graba, no se guarda ni se envía a nuestros servidores ni a terceros. Solo el código leído se usa para mostrar ese ticket. El navegador te pedirá permiso antes, y puedes retirarlo cuando quieras.</li>
+        <li><strong>Si reportas un problema:</strong> la categoría, el asunto y el detalle que escribas, y opcionalmente el código del ticket o reserva (o, si eres dueño, cuál de tus estacionamientos). Si no tienes cuenta, también tu nombre y tu correo, para poder responderte. Guardamos el número del ticket de soporte y su estado.</li>
         <li><strong>Registro de auditoría:</strong> qué acción administrativa realizó cada administrador y cuándo (por ejemplo, cambiar una tarifa o crear un usuario). Es para trazabilidad interna, no para vigilar a quienes buscan o reservan estacionamiento.</li>
       </ul>
       <p>Solo pedimos los datos necesarios para cada función descrita; no solicitamos ni almacenamos datos que no ocupemos.</p>
@@ -31,6 +32,7 @@ export default function PrivacyPolicy() {
         <li>Permitirte crear tickets, reservas y postulaciones.</li>
         <li>Que el dueño de un estacionamiento pueda cobrar y llevar su propio historial.</li>
         <li>Enviarte el enlace para recuperar tu contraseña, si lo pides.</li>
+        <li>Atender los problemas que nos reportas y responderte por correo.</li>
         <li>Si eres dueño de un estacionamiento, celebrar el contrato de uso de la plataforma, enviarte su copia y poder acreditarlo ante un reclamo.</li>
         <li>Prevenir fraude (por ejemplo, reservas falsas) y mantener la seguridad de la plataforma.</li>
         <li>Cumplir obligaciones legales cuando corresponda.</li>
@@ -42,7 +44,8 @@ export default function PrivacyPolicy() {
       <ul>
         <li><strong>Transbank (Webpay Plus):</strong> procesa el micropago de $100 CLP de las reservas y el pago de la liquidación mensual de los dueños. Tu número de tarjeta va directo a Transbank; nunca pasa por nuestros servidores.</li>
         <li><strong>Render y Neon:</strong> alojan la aplicación y la base de datos.</li>
-        <li><strong>Brevo (proveedor de correo SMTP):</strong> envía los correos del sistema: activación de cuentas, recuperación de contraseña, respuesta a las postulaciones y el contrato de los dueños con su copia firmada.</li>
+        <li><strong>Brevo (proveedor de correo SMTP):</strong> envía los correos del sistema: activación de cuentas, recuperación de contraseña, respuesta a las postulaciones, el contrato de los dueños con su copia firmada y la confirmación de los problemas que reportas.</li>
+        <li><strong>Atlassian (Jira):</strong> nuestro equipo de soporte gestiona ahí los problemas que reportas. Recibe lo que escribiste en el reporte, tu nombre, tu correo y tu rol (conductor o dueño), y, si los indicaste, el código del ticket o reserva y el estacionamiento. Atlassian guarda esa información en servidores fuera de Chile.</li>
         <li><strong>OpenStreetMap:</strong> entrega las imágenes del mapa. Al cargarlas, tu navegador le revela tu dirección IP a ese servicio, como con cualquier mapa incrustado.</li>
         <li><strong>Nominatim (OpenStreetMap):</strong> convierte en coordenadas las direcciones que escribes en "Desde", "Hacia" o en la postulación. Tu navegador le envía directamente ese texto y tu dirección IP.</li>
         <li><strong>OSRM (project-osrm.org):</strong> calcula la ruta y el tiempo en auto. Tu navegador le envía las coordenadas de tu partida y del estacionamiento elegido, junto con tu dirección IP.</li>
@@ -56,7 +59,10 @@ export default function PrivacyPolicy() {
         administrador puede eliminar una cuenta desde el panel; al hacerlo, el registro de auditoría
         que esa persona haya generado se conserva, pero sin vincularlo ya a su identidad. Los contratos
         firmados por los dueños se conservan aunque se elimine la cuenta, durante el plazo en que
-        puedan servir como prueba ante un reclamo.
+        puedan servir como prueba ante un reclamo. Los reportes de problemas se conservan mientras
+        sirvan para atenderlos y dar seguimiento a reclamos relacionados; si se elimina tu cuenta, el
+        reporte queda sin vincularse a ella. El ticket en Jira conserva los datos con que se creó hasta
+        que lo eliminemos; puedes pedirlo ejerciendo tus derechos (punto 5).
       </p>
 
       <h3>5. Tus derechos</h3>

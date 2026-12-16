@@ -68,6 +68,13 @@ npx playwright test
 - Variables de entorno configuradas en el dashboard de cada servicio de Render (no se suben al repo). Ver `backend/.env.example` para la lista completa.
 - Cualquier push a `main` en GitHub redepliega automáticamente ambos servicios.
 
+## Reportes y Jira
+- **Quién reporta**: los dueños desde su sesión (botón «Reportar un problema», con «Mis reportes» y su estado) y los conductores, que usan la web sin cuenta, desde el mismo botón en la página pública (piden nombre y correo; también desde la vista del ticket, con el código prellenado).
+- **Qué pasa**: el reporte se guarda primero en `reportes_soporte` y se crea un ticket en Jira Cloud con el resumen `[Conductor|Dueño] Categoría — asunto` y las etiquetas `estacionados`, `conductor`/`dueno` y la categoría. La persona recibe un correo con el número (por ejemplo `SOP-12`).
+- **Si Jira falla o no está configurado**: el reporte queda pendiente y un proceso lo reintenta cada 10 minutos (con espera creciente); nunca se crean dos tickets para el mismo reporte. El mismo proceso actualiza el estado (Recibido / En curso / Resuelto) de los reportes de los últimos 30 días.
+- **Límites**: 5 reportes por hora por cuenta; 3 por hora por conexión en el formulario público, que además lleva un campo trampa contra bots.
+- **Configurar**: crear un sitio gratuito de Jira Cloud con el correo de la empresa y un proyecto (por ejemplo «Soporte Estacionados», clave `SOP`); crear un token de API en id.atlassian.com; definir en el servicio de la API en Render `JIRA_BASE_URL` (p. ej. `https://<sitio>.atlassian.net`), `JIRA_EMAIL`, `JIRA_API_TOKEN` y `JIRA_PROJECT_KEY` (opcional `JIRA_ISSUE_TYPE`, por defecto `Task`). El token solo vive en Render.
+
 ## Empaquetado móvil (Android)
 Ver [`frontend/android`](frontend/android) — proyecto Capacitor ya generado. Para reconstruir el APK tras cambios:
 ```bash

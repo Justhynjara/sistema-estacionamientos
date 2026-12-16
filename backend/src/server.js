@@ -11,6 +11,7 @@ import {startReservationSweeper} from './services/ticket.service.js';
 import {startPaymentSweeper} from './services/payment.service.js';
 import {auditarSeguridadInicial} from './services/seguridad.service.js';
 import {presencia} from './services/presencia.service.js';
+import {iniciarProcesoReportes} from './services/reporte.service.js';
 
 const server=http.createServer(app);
 const io=new Server(server,{cors:{origin:corsOrigin}});
@@ -38,6 +39,7 @@ async function start(){
   startReservationSweeper(logger);
   startPaymentSweeper(logger);
   startLiquidacionSweeper(logger);
+  iniciarProcesoReportes(logger);
   // Una muestra de conectados cada 10 s para el gráfico de los últimos 30 min del panel "En vivo".
   setInterval(()=>presencia.muestrear(),10000).unref();
   auditarSeguridadInicial(logger).catch(err=>logger.error({err},'No se pudo auditar la configuración de seguridad'));
