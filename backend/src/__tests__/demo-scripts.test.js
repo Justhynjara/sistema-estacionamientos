@@ -72,9 +72,17 @@ describe('scripts de demo', () => {
   });
 
   test('poblar se niega a escribir en una base con usuarios reales y no inserta nada', async () => {
-    const antes = (await pool.query('SELECT (SELECT count(*) FROM usuarios)::int AS u, (SELECT count(*) FROM estacionamientos)::int AS e, (SELECT count(*) FROM tickets)::int AS t')).rows[0];
+    // Se cuenta solo lo que poblar crearía (cuentas del dominio de demo y lo que les pertenece), no los
+    // totales de la base: las pruebas corren en paralelo y otras crean datos entre medio, lo que hacía
+    // fallar esta prueba al azar en el CI.
+    const demo = async () => (await pool.query(
+      `SELECT (SELECT count(*) FROM usuarios WHERE email LIKE $1)::int AS u,
+              (SELECT count(*) FROM estacionamientos e JOIN usuarios d ON d.id = e.cliente_id WHERE d.email LIKE $1)::int AS e,
+              (SELECT count(*) FROM tickets t JOIN estacionamientos e ON e.id = t.estacionamiento_id
+                 JOIN usuarios d ON d.id = e.cliente_id WHERE d.email LIKE $1)::int AS t`,
+      [`%@${DOMINIO_DEMO}`])).rows[0];
+    const antes = await demo();
     await assert.rejects(() => poblarDemo(pool), /no es una base de demo/i);
-    const despues = (await pool.query('SELECT (SELECT count(*) FROM usuarios)::int AS u, (SELECT count(*) FROM estacionamientos)::int AS e, (SELECT count(*) FROM tickets)::int AS t')).rows[0];
-    assert.deepEqual(despues, antes);
+    assert.deepEqual(await demo(), antes);
   });
 });
