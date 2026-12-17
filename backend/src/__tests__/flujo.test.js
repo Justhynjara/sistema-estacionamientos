@@ -8,9 +8,6 @@ import { pool } from '../config/database.js';
 import { crearCuentaFlujo, borrarCuentaFlujo, credencialesFlujo, CUENTA_FLUJO } from '../../scripts/demo/lib.mjs';
 
 const SEMILLA = 'semilla-de-prueba-del-flujo-larga';
-const conteo = async () => (await pool.query(
-  'SELECT (SELECT count(*) FROM usuarios)::int u, (SELECT count(*) FROM estacionamientos)::int e, (SELECT count(*) FROM tickets)::int t'
-)).rows[0];
 
 describe('cuenta del flujo de autos', () => {
   after(async () => {
@@ -42,17 +39,33 @@ describe('cuenta del flujo de autos', () => {
   });
 
   test('borrar elimina la cuenta, sus estacionamientos y tickets, y nada más', async () => {
-    const otros = await pool.query(
-      `SELECT (SELECT count(*) FROM usuarios WHERE email<>$1)::int u,
-              (SELECT count(*) FROM estacionamientos e WHERE e.cliente_id IS DISTINCT FROM (SELECT id FROM usuarios WHERE email=$1))::int e`,
-      [CUENTA_FLUJO.email]
-    );
-    const r = await borrarCuentaFlujo(pool);
-    assert.deepEqual([r.usuarios, r.estacionamientos], [1, 5]);
-    assert.ok(r.tickets >= 1);
-    const despues = await conteo();
-    assert.equal(despues.u, otros.rows[0].u);
-    assert.equal(despues.e, otros.rows[0].e);
+    // Datos de control ajenos, propios de esta prueba: se comprueba que sigan ahí después de borrar.
+    // No se comparan totales de la base porque los archivos de prueba corren en paralelo y otro puede
+    // crear o borrar sus datos entre medio, lo que hacía fallar esta prueba al azar en el CI.
+    const ajeno = await pool.query(
+      `INSERT INTO usuarios(nombre,email,password_hash,rol) VALUES('Control Flujo',$1,'x','CLIENTE') RETURNING id`,
+      [`control_flujo_${Date.now()}@demo.cl`]);
+    const ajenoId = ajeno.rows[0].id;
+    const recinto = await pool.query(
+      `INSERT INTO estacionamientos(cliente_id,nombre,direccion,latitud,longitud,cupo_maximo,cupos_disponibles,precio_minuto,tarifa_minima)
+       VALUES($1,'Control','Calle 1',-34.98,-71.24,5,5,20,500) RETURNING id`, [ajenoId]);
+    const recintoId = recinto.rows[0].id;
+    const tk = await pool.query(
+      `INSERT INTO tickets(estacionamiento_id,codigo_qr,patente,estado) VALUES($1,$2,'CTRL11','ACTIVO') RETURNING id`,
+      [recintoId, `control-${Date.now()}`]);
+    try {
+      const r = await borrarCuentaFlujo(pool);
+      assert.deepEqual([r.usuarios, r.estacionamientos], [1, 5]);
+      assert.ok(r.tickets >= 1);
+      assert.equal((await pool.query('SELECT 1 FROM usuarios WHERE email=$1', [CUENTA_FLUJO.email])).rowCount, 0);
+      assert.equal((await pool.query('SELECT 1 FROM usuarios WHERE id=$1', [ajenoId])).rowCount, 1);
+      assert.equal((await pool.query('SELECT 1 FROM estacionamientos WHERE id=$1', [recintoId])).rowCount, 1);
+      assert.equal((await pool.query('SELECT 1 FROM tickets WHERE id=$1', [tk.rows[0].id])).rowCount, 1);
+    } finally {
+      await pool.query('DELETE FROM tickets WHERE estacionamiento_id=$1', [recintoId]);
+      await pool.query('DELETE FROM estacionamientos WHERE id=$1', [recintoId]);
+      await pool.query('DELETE FROM usuarios WHERE id=$1', [ajenoId]);
+    }
     const borrado = await borrarCuentaFlujo(pool);
     assert.deepEqual([borrado.usuarios, borrado.estacionamientos, borrado.tickets], [0, 0, 0]);
   });
