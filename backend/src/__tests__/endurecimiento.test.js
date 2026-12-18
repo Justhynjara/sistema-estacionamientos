@@ -95,7 +95,8 @@ describe('endurecimiento de seguridad', () => {
   test('las respuestas incluyen cabeceras de seguridad (CSP, HSTS, Permissions-Policy)', async () => {
     const res = await request(app).get('/health');
     assert.ok(res.headers['content-security-policy']);
-    assert.ok(res.headers['strict-transport-security']);
+    // Un año completo: es lo mínimo que exige la lista de precarga HSTS de los navegadores.
+    assert.match(res.headers['strict-transport-security'], /max-age=31536000; includeSubDomains; preload/);
     assert.equal(res.headers['permissions-policy'], 'camera=(),microphone=(),geolocation=(),payment=()');
     assert.equal(res.headers['x-content-type-options'], 'nosniff');
   });
