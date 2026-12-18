@@ -40,7 +40,7 @@ if(env.isProduction){
 }
 
 app.use(helmet({
-  hsts: { maxAge: 15552000, includeSubDomains: true, preload: true }
+  hsts: { maxAge: 31536000, includeSubDomains: true, preload: true }
 }));
 // Permissions-Policy: apaga cámara/micrófono/geolocalización/pagos para este origen. Helmet 8 ya
 // no incluye este header (lo tuvo como "Feature-Policy" en versiones viejas); nada en la propia
