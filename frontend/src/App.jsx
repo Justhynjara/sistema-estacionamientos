@@ -319,7 +319,9 @@ function App(){
  const [mostrarSolicitud,setMostrarSolicitud]=useState(()=>new URLSearchParams(window.location.search).has('postular'));
  const [sesionExpirada,setSesionExpirada]=useState(false);
  const [verSeguridad,setVerSeguridad]=useState(false);
- const [verReporte,setVerReporte]=useState(false);
+ // «Reportar un problema» también es una página propia en la URL (?reportar), igual que postular:
+ // el botón "atrás" vuelve a donde estaba la persona y el enlace se puede compartir.
+ const [mostrarReporte,setMostrarReporte]=useState(()=>new URLSearchParams(window.location.search).has('reportar'));
  // La pantalla de seguridad es de la sesión: al salir (o expirar) se cierra, para que la próxima
  // persona que entre en este equipo no la encuentre abierta.
  useEffect(()=>{ if(!user) setVerSeguridad(false); },[user]);
@@ -333,8 +335,26 @@ function App(){
    if(window.history.state?.postular) window.history.back();
    else { window.history.replaceState({},'',window.location.pathname); setMostrarSolicitud(false); }
  }
+ // Conserva los demás parámetros (p. ej. ?ticket=) para que al volver se vea lo mismo que antes.
+ function abrirReporte(){
+   const url=new URL(window.location.href); url.searchParams.set('reportar','');
+   window.history.pushState({reportar:true},'',url);
+   setMostrarReporte(true);
+   window.scrollTo?.(0,0);
+ }
+ function cerrarReporte(){
+   if(window.history.state?.reportar) window.history.back();
+   else {
+     const url=new URL(window.location.href); url.searchParams.delete('reportar');
+     window.history.replaceState({},'',url); setMostrarReporte(false);
+   }
+ }
  useEffect(()=>{
-   const onPop=()=>setMostrarSolicitud(new URLSearchParams(window.location.search).has('postular'));
+   const onPop=()=>{
+     const q=new URLSearchParams(window.location.search);
+     setMostrarSolicitud(q.has('postular'));
+     setMostrarReporte(q.has('reportar'));
+   };
    window.addEventListener('popstate',onPop);
    return ()=>window.removeEventListener('popstate',onPop);
  },[]);
@@ -441,7 +461,8 @@ function App(){
  const abrirLogin=()=>{setShowLogin(true);setAuthView('login');};
 
  // Contador de conectados del panel "En vivo": solo la sección en que está esta pestaña.
- const vista=legalPage?'legal':mostrarSolicitud?'postular':resetToken?'reset':(showLogin&&!user)?'login':null;
+ const puedeReportar=!user||['USUARIO','CLIENTE'].includes(user.rol);
+ const vista=legalPage?'legal':mostrarSolicitud?'postular':(mostrarReporte&&puedeReportar)?'reportar':resetToken?'reset':(showLogin&&!user)?'login':null;
  usePresencia(seccionActual({user,ticketCodigo,vista}));
 
  if(checkingSession) return (
@@ -501,6 +522,20 @@ function App(){
    </div>;
  }
 
+ if(mostrarReporte && puedeReportar){
+   return <div className="vidrio">
+     <Header user={user} onSalir={salir}/>
+     <main className="container" style={{maxWidth:880}}>
+       <div className="vidrio-cabeza">
+         <h1>Reportar un problema</h1>
+         <p>Cada reporte llega a nuestro equipo de soporte y te confirmamos por correo con su número.</p>
+       </div>
+       <ReportarProblema publico={!user} rol={user?.rol} referenciaInicial={ticketCodigo||''} titulo="Tu reporte" onCerrar={cerrarReporte}/>
+     </main>
+     <Footer/>
+   </div>;
+ }
+
  if(!user && showLogin){
    if(authView==='forgot') return <ForgotPassword onBack={()=>setAuthView('login')}/>;
    return <Login onLogin={u=>{setUser(u);setShowLogin(false);}} onCancel={()=>setShowLogin(false)} onForgot={()=>setAuthView('forgot')}/>;
@@ -510,9 +545,8 @@ function App(){
  // cae directo al cobro más abajo (ClientePanel).
  if(ticketCodigo && (!user || user.rol!=='CLIENTE')){
    return <div className="vidrio">
-     <Header user={user} onSalir={salir} onReportar={user ? undefined : ()=>setVerReporte(v=>!v)}/>
+     <Header user={user} onSalir={salir} onReportar={user ? undefined : abrirReporte}/>
      <main className="container">
-       {verReporte && !user && <ReportarProblema publico referenciaInicial={ticketCodigo} onCerrar={()=>setVerReporte(false)}/>}
        <TicketPublico
          codigo={ticketCodigo}
          onEntrarDueno={user ? undefined : abrirLogin}
@@ -526,14 +560,13 @@ function App(){
 
  if(!user){
    return <div className="vidrio">
-     <Header onAcceso={abrirLogin} onPostular={abrirSolicitud} onReportar={()=>setVerReporte(v=>!v)}/>
+     <Header onAcceso={abrirLogin} onPostular={abrirSolicitud} onReportar={abrirReporte}/>
      <SignBand titulo="Encuentra estacionamiento cerca de tu destino">
        <p><span className="live"><span className="live-dot" aria-hidden="true"/>Cupos en tiempo real</span><br/>Sin registro. Reserva tu cupo por {formatCLP(reservaCfg.monto)}, que se descuentan al salir; el tiempo se cobra desde que reservas.</p>
      </SignBand>
      <PagoBanner estado={pago?.estado} monto={pago?.monto} orden={pago?.orden} onClose={()=>setPago(null)}/>
      {sesionExpirada && <div className="pago-banner"><button type="button" className="badge off" role="alert" onClick={()=>setSesionExpirada(false)} aria-label="Tu sesión expiró. Inicia sesión de nuevo para continuar. Cerrar aviso"><span>Tu sesión expiró. Inicia sesión de nuevo para continuar.</span><Icon name="x" size={16} className="cerrar"/></button></div>}
      <main>
-       {verReporte && <div className="container"><ReportarProblema publico onCerrar={()=>setVerReporte(false)}/></div>}
        <BuscarCercanos reservaCodigoInicial={reservaCodigo} reservaRecienPagada={pago?.estado==='aprobado'}/>
        <section className="owner-strip" aria-labelledby="owner-strip-titulo">
          <div className="inner">
@@ -559,7 +592,7 @@ function App(){
 
  // Paneles con sesión: barra flotante con saludo, titular sobre el azul de la marca y tarjetas de vidrio.
  return <div className="vidrio">
-   <Header user={user} onSalir={salir} onSeguridad={()=>setVerSeguridad(v=>!v)} onReportar={['USUARIO','CLIENTE'].includes(user.rol)?()=>setVerReporte(v=>!v):undefined} saludo/>
+   <Header user={user} onSalir={salir} onSeguridad={()=>setVerSeguridad(v=>!v)} onReportar={puedeReportar?abrirReporte:undefined} saludo/>
    <PagoBanner estado={pago?.estado} monto={pago?.monto} orden={pago?.orden} onClose={()=>setPago(null)}/>
    <main className="container">
      <div className="vidrio-cabeza">
@@ -567,7 +600,6 @@ function App(){
        {BAJADA_PANEL[user.rol] && <p>{BAJADA_PANEL[user.rol]}</p>}
      </div>
      {verSeguridad && <SeguridadCuenta onCerrar={()=>setVerSeguridad(false)}/>}
-     {verReporte && ['USUARIO','CLIENTE'].includes(user.rol) && <ReportarProblema rol={user.rol} onCerrar={()=>setVerReporte(false)}/>}
      {user.rol==='ADMIN'
        ? <AdminPanel user={user}/>
        : user.rol==='CLIENTE'

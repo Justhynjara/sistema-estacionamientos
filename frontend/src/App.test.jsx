@@ -452,4 +452,53 @@ describe('App', () => {
       expect(screen.queryByRole('button', { name: /escanear/i })).not.toBeInTheDocument();
     });
   });
+  describe('«Reportar un problema» abre su propia página (?reportar)', () => {
+    const conSesion = rol => api.get.mockImplementation(url => (url === '/auth/me'
+      ? Promise.resolve({ data: { id: '1', nombre: 'Demo', email: 'd@x.cl', rol, mfaActivo: false } })
+      : Promise.resolve({ data: [] })));
+
+    test('sin sesión, el botón lleva a una página aparte con el formulario, y "Volver" regresa', async () => {
+      const user = userEvent.setup();
+      render(<App />);
+      await screen.findByText('MockBuscarCercanos');
+
+      await user.click(screen.getByRole('button', { name: /reportar un problema/i }));
+
+      expect(await screen.findByRole('heading', { level: 1, name: /reportar un problema/i })).toBeInTheDocument();
+      expect(screen.getByLabelText('Tu correo')).toBeInTheDocument();
+      expect(screen.queryByText('MockBuscarCercanos')).not.toBeInTheDocument();
+      expect(new URLSearchParams(window.location.search).has('reportar')).toBe(true);
+
+      await user.click(screen.getByRole('button', { name: /volver/i }));
+      expect(await screen.findByText('MockBuscarCercanos')).toBeInTheDocument();
+      expect(new URLSearchParams(window.location.search).has('reportar')).toBe(false);
+    });
+
+    test('abrir el enlace con ?reportar muestra directamente la página', async () => {
+      window.history.replaceState({}, '', '/?reportar');
+      render(<App />);
+      expect(await screen.findByRole('heading', { level: 1, name: /reportar un problema/i })).toBeInTheDocument();
+      expect(screen.queryByText('MockBuscarCercanos')).not.toBeInTheDocument();
+    });
+
+    test('un dueño con sesión la abre en una página aparte, sin su panel debajo', async () => {
+      conSesion('CLIENTE');
+      const user = userEvent.setup();
+      render(<App />);
+      await screen.findByText('MockClientePanel');
+
+      await user.click(screen.getByRole('button', { name: /reportar un problema/i }));
+
+      expect(await screen.findByRole('heading', { level: 1, name: /reportar un problema/i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /mis reportes/i })).toBeInTheDocument();
+      expect(screen.queryByText('MockClientePanel')).not.toBeInTheDocument();
+    });
+
+    test('administración no tiene esa página: ?reportar muestra su panel', async () => {
+      window.history.replaceState({}, '', '/?reportar');
+      conSesion('ADMIN');
+      render(<App />);
+      expect(await screen.findByText('MockAdminPanel')).toBeInTheDocument();
+    });
+  });
 });

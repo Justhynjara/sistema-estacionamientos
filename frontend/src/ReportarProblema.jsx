@@ -38,7 +38,7 @@ function validar(f, publico) {
   return '';
 }
 
-export default function ReportarProblema({ rol, publico = false, referenciaInicial = '', onCerrar }) {
+export default function ReportarProblema({ rol, publico = false, referenciaInicial = '', titulo = 'Reportar un problema', onCerrar }) {
   const esDueno = !publico && rol === 'CLIENTE';
   const [form, setForm] = useState(() => ({ ...VACIO, referencia: referenciaInicial || '' }));
   const [recintos, setRecintos] = useState([]);
@@ -97,8 +97,8 @@ export default function ReportarProblema({ rol, publico = false, referenciaInici
   return (
     <section className="card reportar-problema" aria-labelledby="reportar-titulo">
       <div className="card-head">
-        <h3 id="reportar-titulo"><Icon name="flag" /> Reportar un problema</h3>
-        {onCerrar && <button type="button" className="secondary small" onClick={onCerrar}>Cerrar</button>}
+        <h3 id="reportar-titulo"><Icon name="flag" /> {titulo}</h3>
+        {onCerrar && <button type="button" className="secondary small" onClick={onCerrar}>Volver</button>}
       </div>
       <p className="muted">Cuéntanos qué pasó. Nuestro equipo de soporte lo revisará y te escribirá a tu correo si necesita más información.</p>
       <div ref={mensajeRef} className="reportar-mensajes">
