@@ -18,11 +18,13 @@ import TabsBase from './Tabs.jsx';
 import Capacidad from './Capacidad.jsx';
 import Estadisticas from './Estadisticas.jsx';
 import PagosTab from './PagosTab.jsx';
+import ArriendosTab from './ArriendosTab.jsx';
+import { fmtFechaCorta } from './utils/fecha.js';
 
 // Un poco menos que el plazo del servidor (3 min), para no confirmar con una cotización que vence en el camino.
 const COTIZACION_VIGENTE_MS = 170000;
 
-const METODO_LABEL = { EFECTIVO: 'Efectivo', DEBITO: 'Débito', CREDITO: 'Crédito' };
+const METODO_LABEL = { EFECTIVO: 'Efectivo', DEBITO: 'Débito', CREDITO: 'Crédito', MENSUAL: 'Mensual' };
 const ESTADO_TICKET = {
   ACTIVO: { texto: 'Dentro', cls: 'ok' },
   RESERVADO: { texto: 'Reservado', cls: 'info' },
@@ -31,7 +33,7 @@ const ESTADO_TICKET = {
   CANCELADO: { texto: 'Cancelado', cls: 'off' }
 };
 
-const TABS = [['estacionamientos', 'Mis estacionamientos', 'building'], ['dashboard', 'Dashboard de tickets', 'chart'], ['pagos', 'Pagos', 'card']];
+const TABS = [['estacionamientos', 'Mis estacionamientos', 'building'], ['dashboard', 'Dashboard de tickets', 'chart'], ['arriendos', 'Arriendos mensuales', 'key'], ['pagos', 'Pagos', 'card']];
 function Tabs({ tab, setTab }) {
   return <TabsBase tabs={TABS} tab={tab} setTab={setTab} label="Secciones del panel" />;
 }
@@ -178,7 +180,9 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
         tarifa: formatTarifa(q.data),
         cotizacion: q.data.cotizacion,
         cotizadoEn: Date.now(),
-        metodo: null,
+        // Arriendo mensual vigente: no se cobra, la salida se registra como "Mensual".
+        mensual: !!q.data.mensual,
+        metodo: q.data.mensual ? 'MENSUAL' : null,
         recibido: ''
       });
     } catch (err) { setMensaje({ tipo: 'off', texto: err.response?.data?.error || 'No se pudo calcular el cobro' }); }
@@ -205,7 +209,7 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
       const vuelto = recibido - monto;
       setMensaje({
         tipo: 'ok',
-        texto: esEfectivo
+        texto: cobro.mensual ? 'Salida registrada (arriendo mensual): sin cobro.' : esEfectivo
           ? (vuelto >= 0
               ? `Cobro registrado (Efectivo): $${monto.toLocaleString('es-CL')} — Vuelto: $${vuelto.toLocaleString('es-CL')}`
               : `Cobro registrado (Efectivo): $${monto.toLocaleString('es-CL')} — Faltan $${Math.abs(vuelto).toLocaleString('es-CL')} (el monto subió entre la cotización y el cobro)`)
@@ -294,7 +298,17 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
           {cobro.descuento > 0 && (
             <p className="badge ok">Descuento por reserva ya pagada: -${cobro.descuento.toLocaleString('es-CL')}</p>
           )}
-          <p className="cobro-total">Total a pagar: ${cobro.monto.toLocaleString('es-CL')}</p>
+          {cobro.mensual
+            ? <p className="badge ok">Arriendo mensual — no se cobra. El cupo sigue reservado para este cliente.</p>
+            : <p className="cobro-total">Total a pagar: ${cobro.monto.toLocaleString('es-CL')}</p>}
+
+          {cobro.metodo === 'MENSUAL' && (
+            <div className="row-form">
+              <button type="button" onClick={confirmarCobro} disabled={loading === 'cobro-confirm'}>
+                {loading === 'cobro-confirm' ? <span className="spinner" /> : <Icon name="check" />}Registrar salida
+              </button>
+            </div>
+          )}
 
           {!cobro.metodo && (
             <>
@@ -403,7 +417,7 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
     setEmitiendo(e => ({ ...e, loading: true }));
     try {
       const r = await api.post('/tickets', { estacionamiento_id: p.id, patente: patente.replace(/[\s.\-·]/g, '').toUpperCase() || null });
-      setTicketEmitido({ codigo: r.data.codigo_qr, nombre: p.nombre, direccion: p.direccion, patente: r.data.patente, fechaEntrada: r.data.fecha_entrada, tarifa: formatTarifa(p) });
+      setTicketEmitido({ codigo: r.data.codigo_qr, nombre: p.nombre, direccion: p.direccion, patente: r.data.patente, fechaEntrada: r.data.fecha_entrada, tarifa: formatTarifa(p), arriendo: r.data.arriendo || null });
       setEmitiendo(null);
       reloadParking();
       setVersionActivos(v => v + 1);
@@ -511,6 +525,12 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
       {ticketEmitido && (
         <div className="card centrado">
           <h3>Ticket emitido en {ticketEmitido.nombre}</h3>
+          {ticketEmitido.arriendo?.estado === 'VIGENTE' && (
+            <p className="badge ok" role="status">Arriendo mensual vigente hasta el {fmtFechaCorta(ticketEmitido.arriendo.pagado_hasta)} ({ticketEmitido.arriendo.cliente_nombre}) — no se cobra.</p>
+          )}
+          {ticketEmitido.arriendo?.estado === 'VENCIDO' && (
+            <p className="badge warn" role="status">Arriendo mensual vencido el {fmtFechaCorta(ticketEmitido.arriendo.pagado_hasta)}: se cobra como auto normal. Puedes registrar el pago en «Arriendos mensuales».</p>
+          )}
           <p className="muted">Entrega este código QR al conductor: con la cámara de su teléfono verá cuánto lleva estacionado y cuánto debe pagar.</p>
           <div style={{ display: 'flex', justifyContent: 'center', margin: '12px 0' }}>
             <QRCodeCanvas value={qrPayload(ticketEmitido.codigo)} downloadable filename={`ticket-${ticketEmitido.codigo.slice(0, 8)}`} label="Código QR del ticket" />
@@ -756,6 +776,7 @@ export default function ClientePanel({ ticketInicial = null, onTicketConsumido, 
       <Tabs tab={tab} setTab={setTab} />
       {tab === 'estacionamientos' && <EstacionamientosTab parking={parking} reloadParking={reloadParking} ticketInicial={ticketInicial} onTicketConsumido={onTicketConsumido} />}
       {tab === 'dashboard' && <DashboardTab parking={parking} />}
+      {tab === 'arriendos' && <ArriendosTab parking={parking} onCambio={reloadParking} />}
       {tab === 'pagos' && <PagosTab avisoPago={avisoPago} />}
     </div>
   );

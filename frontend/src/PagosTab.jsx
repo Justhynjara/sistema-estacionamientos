@@ -32,6 +32,7 @@ function Liquidacion({ l, onPagar, pagando }) {
         <tbody>
           <tr><td>Cobrado en tus recintos</td><td className="mono">{formatCLP(l.cobrado_tickets)}</td></tr>
           <tr><td>Reservas ({l.cantidad_reservas})</td><td className="mono">{formatCLP(l.cobrado_reservas)}</td></tr>
+          {l.cobrado_arriendos > 0 && <tr><td>Arriendos mensuales ({l.cantidad_arriendos})</td><td className="mono">{formatCLP(l.cobrado_arriendos)}</td></tr>}
           <tr><td>Comisión {l.porcentaje} % (IVA incluido)</td><td className="mono">{formatCLP(l.comision)}</td></tr>
           <tr><td>Menos reservas ya recaudadas</td><td className="mono">{l.cobrado_reservas > 0 ? '-' : ''}{formatCLP(l.cobrado_reservas)}</td></tr>
           {l.estado === 'PENDIENTE' && <tr className="total"><td>Total a pagar</td><td className="mono">{formatCLP(l.saldo)}</td></tr>}

@@ -1184,3 +1184,8 @@ body:has(.acceso)::before{background:#050f1f}
 .liquidacion-tabla td{padding:6px 0;border-bottom:1px solid var(--rule-soft)}
 .liquidacion-tabla td:last-child{text-align:right}
 .liquidacion-tabla .total td{font-weight:700;border-bottom:none;padding-top:10px}
+
+/* Formulario de arriendos mensuales: campos en columnas que bajan a una sola en el teléfono. */
+.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;margin:12px 0}
+.form-grid label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:.9rem;min-width:0}
+.form-grid label input,.form-grid label select{margin:0;font-weight:400}
