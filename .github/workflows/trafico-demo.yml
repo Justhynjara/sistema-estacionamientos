@@ -1,16 +1,17 @@
 name: "Tráfico diario del ambiente demo"
 
 # Autos entrando y saliendo de los estacionamientos de demo, con cada salida cobrada en efectivo,
-# débito o crédito (15–35 min por auto). Corre cada 10 minutos de 08:00 a 23:00 (hora de Chile,
-# verano UTC−3) para ir formando el historial de ventas, y se puede lanzar a mano para mostrarlo
+# débito o crédito (15–35 min por auto). Cada hora, de 08:00 a 23:00 (hora de Chile, verano
+# UTC−3), arranca un turno de 55 minutos; así basta con que GitHub dispare una vez por hora (sus
+# tareas programadas pueden atrasarse o saltarse) para ir formando el historial de ventas, y se puede lanzar a mano para mostrarlo
 # en vivo. Solo usa la API demo (scripts/demo/turno.mjs no acepta otra).
 # Las corridas automáticas terminan el 25 de diciembre de 2026 (hora de Chile): desde enero el
 # sistema pasa a clientes reales y ya no se genera tráfico de demo por calendario.
 
 on:
   schedule:
-    - cron: '*/10 11-23 * * *'
-    - cron: '*/10 0-1 * * *'
+    - cron: '7 11-23 * * *'
+    - cron: '7 0-1 * * *'
   workflow_dispatch:
     inputs:
       minutos:
@@ -32,7 +33,7 @@ jobs:
     timeout-minutes: 70
     env:
       DEMO_SEMILLA: ${{ secrets.DEMO_SEMILLA }}
-      MINUTOS: ${{ inputs.minutos || 9 }}
+      MINUTOS: ${{ inputs.minutos || 55 }}
     steps:
       - name: Fecha de término (25-12-2026)
         id: fecha
