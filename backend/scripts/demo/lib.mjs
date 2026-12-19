@@ -230,3 +230,27 @@ export const arriendoAPedido = (a, estacionamientoId) => ({
 // Probabilidad por minuto de que llegue el auto del arriendo (si no está dentro): ~1 vez por hora.
 export const debeEntrarMensual = (a, activos, rng = Math.random) =>
   a.estado === 'ACTIVO' && a.vigente && !activos.some(t => t.patente === a.patente) && rng() < 1 / 60;
+
+// Reporte de cierre del día (20:00): lo generado por cada estacionamiento, según GET /tickets/dashboard.
+export function filaCierre(nombre, d) {
+  const m = d.cobradoPorMetodo || {};
+  return {
+    nombre, entradas: d.totalTickets, cobros: d.cobros,
+    efectivo: m.EFECTIVO || 0, debito: m.DEBITO || 0, credito: m.CREDITO || 0,
+    mensual: (d.tickets || []).filter(t => t.estado === 'CERRADO' && t.metodo_pago === 'MENSUAL').length,
+    total: d.totalCobrado
+  };
+}
+
+const pesos = n => '$' + Math.round(n).toLocaleString('es-CL').replace(/,/g, '.');
+
+export function tablaCierre(filas) {
+  const orden = [...filas].sort((a, b) => b.total - a.total);
+  const suma = k => orden.reduce((s, f) => s + f[k], 0);
+  return [
+    '| Estacionamiento | Entradas | Cobros | Efectivo | Débito | Crédito | Mensual | Total |',
+    '|---|---:|---:|---:|---:|---:|---:|---:|',
+    ...orden.map(f => `| ${f.nombre} | ${f.entradas} | ${f.cobros} | ${pesos(f.efectivo)} | ${pesos(f.debito)} | ${pesos(f.credito)} | ${f.mensual} | ${pesos(f.total)} |`),
+    `| **Total** | ${suma('entradas')} | ${suma('cobros')} | ${pesos(suma('efectivo'))} | ${pesos(suma('debito'))} | ${pesos(suma('credito'))} | ${suma('mensual')} | **${pesos(suma('total'))}** |`
+  ].join('\n');
+}
