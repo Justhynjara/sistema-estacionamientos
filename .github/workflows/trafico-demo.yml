@@ -4,6 +4,8 @@ name: "Tráfico diario del ambiente demo"
 # débito o crédito (15–35 min por auto). Corre cada 10 minutos de 08:00 a 23:00 (hora de Chile,
 # verano UTC−3) para ir formando el historial de ventas, y se puede lanzar a mano para mostrarlo
 # en vivo. Solo usa la API demo (scripts/demo/turno.mjs no acepta otra).
+# Las corridas automáticas terminan el 25 de diciembre de 2026 (hora de Chile): desde enero el
+# sistema pasa a clientes reales y ya no se genera tráfico de demo por calendario.
 
 on:
   schedule:
@@ -32,13 +34,27 @@ jobs:
       DEMO_SEMILLA: ${{ secrets.DEMO_SEMILLA }}
       MINUTOS: ${{ inputs.minutos || 9 }}
     steps:
+      - name: Fecha de término (25-12-2026)
+        id: fecha
+        run: |
+          HOY=$(TZ=America/Santiago date +%F)
+          if [[ "${{ github.event_name }}" == "schedule" && "$HOY" > "2026-12-25" ]]; then
+            echo "Hoy es $HOY: el tráfico automático terminó el 25-12-2026."
+            echo "seguir=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "seguir=si" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v5
+        if: steps.fecha.outputs.seguir == 'si'
       - uses: actions/setup-node@v5
+        if: steps.fecha.outputs.seguir == 'si'
         with: { node-version: 22 }
       - name: Instalar dependencias del backend
+        if: steps.fecha.outputs.seguir == 'si'
         working-directory: backend
         run: npm ci
       - name: Despertar la API demo
+        if: steps.fecha.outputs.seguir == 'si'
         run: |
           for i in $(seq 1 36); do
             if curl -fsS --max-time 10 https://estacionamientos-api-demo.onrender.com/health > /dev/null; then echo "API lista"; exit 0; fi
@@ -46,6 +62,7 @@ jobs:
           done
           echo "::error::La API demo no respondió en 3 minutos"; exit 1
       - name: Autos entrando y saliendo
+        if: steps.fecha.outputs.seguir == 'si'
         working-directory: backend
         run: |
           [[ "$MINUTOS" =~ ^[0-9]+$ ]] || { echo "::error::minutos inválido"; exit 1; }
