@@ -28,3 +28,32 @@ describe('turno de tráfico de la demo', () => {
     assert.equal(debeSalir({ ...t, estado: 'RESERVADO' }, entrada.getTime() + 3600_000), false);
   });
 });
+
+import { ARRIENDOS_DEMO, arriendoAPedido, debeEntrarMensual } from '../../scripts/demo/lib.mjs';
+import { esPatenteValida } from '../validation/common.schema.js';
+
+describe('arriendos mensuales de la demo', () => {
+  test('hay tres clientes mensuales con patentes chilenas válidas y distintas', () => {
+    assert.equal(ARRIENDOS_DEMO.length, 3);
+    const patentes = ARRIENDOS_DEMO.flatMap(a => [a.patente, a.patente2].filter(Boolean));
+    assert.ok(patentes.every(esPatenteValida), patentes.join(','));
+    assert.equal(new Set(patentes).size, patentes.length);
+    assert.ok(ARRIENDOS_DEMO.every(a => a.cliente_nombre.length >= 2 && a.valor_mensual >= 1000));
+  });
+
+  test('el pedido de creación usa el estacionamiento dado y pago por transferencia', () => {
+    const p = arriendoAPedido(ARRIENDOS_DEMO[0], 'est-1');
+    assert.equal(p.estacionamiento_id, 'est-1');
+    assert.equal(p.metodo_pago, 'TRANSFERENCIA');
+    assert.equal(p.patente, ARRIENDOS_DEMO[0].patente);
+    assert.equal(p.patente2, ARRIENDOS_DEMO[0].patente2 || '');
+  });
+
+  test('el auto mensual entra solo si su arriendo está vigente y no está ya dentro', () => {
+    const a = { vigente: true, patente: 'KR4521', estado: 'ACTIVO' };
+    assert.equal(debeEntrarMensual(a, [], () => 0), true);
+    assert.equal(debeEntrarMensual(a, [{ patente: 'KR4521' }], () => 0), false);
+    assert.equal(debeEntrarMensual({ ...a, vigente: false }, [], () => 0), false);
+    assert.equal(debeEntrarMensual(a, [], () => 0.99), false, 'con azar alto no entra en este minuto');
+  });
+});
