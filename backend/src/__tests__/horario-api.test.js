@@ -95,11 +95,11 @@ describe('horario de atención (API)', () => {
     assert.ok(fila, 'el estacionamiento cerrado sigue apareciendo en la búsqueda');
     assert.equal(fila.horario_estado.abierto, false);
 
-    const reserva = await request(app).post('/api/tickets/reserve').set(auth('dueno')).send({ estacionamiento_id: parkingId, patente: 'HOR123' });
+    const reserva = await request(app).post('/api/tickets/reserve').set(auth('dueno')).send({ estacionamiento_id: parkingId, patente: 'HR1230' });
     assert.equal(reserva.status, 400);
     assert.match(reserva.body.error, /cerrado/i);
 
-    const pago = await request(app).post('/api/payments/webpay/reserve-start').send({ estacionamiento_id: parkingId, patente: 'HOR123' });
+    const pago = await request(app).post('/api/payments/webpay/reserve-start').send({ estacionamiento_id: parkingId, patente: 'HR1230' });
     assert.equal(pago.status, 400);
     assert.match(pago.body.error, /cerrado/i);
 
@@ -109,7 +109,7 @@ describe('horario de atención (API)', () => {
 
   test('abierto las 24 horas: la reserva funciona', async () => {
     await pool.query('UPDATE estacionamientos SET horario=$1 WHERE id=$2', [JSON.stringify(TODO_EL_DIA), parkingId]);
-    const r = await request(app).post('/api/tickets/reserve').set(auth('dueno')).send({ estacionamiento_id: parkingId, patente: 'HOR124' });
+    const r = await request(app).post('/api/tickets/reserve').set(auth('dueno')).send({ estacionamiento_id: parkingId, patente: 'HR1240' });
     assert.equal(r.status, 201);
   });
 });

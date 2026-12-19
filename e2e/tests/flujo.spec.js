@@ -27,7 +27,7 @@ test('el dueño emite un ticket, el conductor ve su tiempo y monto con el QR, y 
 
   // La patente se ingresa en un campo del formulario inline, no en un prompt() nativo.
   await page.getByRole('button', { name: /Emitir ticket/ }).click();
-  await page.getByLabel('Patente del vehículo').fill('E2E123');
+  await page.getByLabel('Patente del vehículo').fill('EE1234');
   await page.getByRole('button', { name: /Confirmar emisión/ }).click();
   await expect(page.getByText(/Ticket emitido en/)).toBeVisible();
   await expect(page.locator('canvas').first()).toBeVisible(); // el QR se dibuja

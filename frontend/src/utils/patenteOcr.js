@@ -1,6 +1,7 @@
 // Convierte lo que lee el OCR de una placa en una patente chilena válida, o null.
-// Formatos: BBBB·12 (patente nueva: 4 letras sin vocales + 2 dígitos) y AB·1234 (antigua: 2 letras +
-// 4 dígitos). El OCR confunde caracteres parecidos (0/O, 8/B, 1/I…); como cada posición solo admite
+// Formatos de auto (6): BBBB·12 (nueva: 4 letras sin vocales + 2 dígitos) y AB·1234 (antigua: 2
+// letras + 4 dígitos). De moto (5): BBB·12 (nueva) y AB·123 (antigua). Se prueba primero como auto,
+// porque toda patente de auto contiene una "de moto" dentro (AB1234 → AB123). El OCR confunde caracteres parecidos (0/O, 8/B, 1/I…); como cada posición solo admite
 // letra o dígito, se corrige según dónde está el carácter.
 
 const A_LETRA = { 0: 'O', 1: 'I', 2: 'Z', 4: 'A', 5: 'S', 6: 'G', 7: 'T', 8: 'B' };
@@ -35,18 +36,27 @@ function ajustar(ventana, patron, sinVocales) {
   return { texto, sustituciones };
 }
 
-export function extraerPatente(texto) {
-  if (typeof texto !== 'string' || !texto) return null;
-  const limpio = texto.slice(0, MAX_ENTRADA).toUpperCase().replace(/CHILE/g, '').replace(/[^A-Z0-9]/g, '');
-  for (let i = 0; i + 6 <= limpio.length; i++) {
-    const ventana = limpio.slice(i, i + 6);
-    const nueva = ajustar(ventana, 'LLLLDD', true);
-    const antigua = ajustar(ventana, 'LLDDDD', false);
+function buscar(limpio, largo, patronNueva, patronAntigua) {
+  for (let i = 0; i + largo <= limpio.length; i++) {
+    const ventana = limpio.slice(i, i + largo);
+    const nueva = ajustar(ventana, patronNueva, true);
+    const antigua = ajustar(ventana, patronAntigua, false);
     if (nueva && antigua) return (antigua.sustituciones < nueva.sustituciones ? antigua : nueva).texto;
     if (nueva || antigua) return (nueva || antigua).texto;
   }
   return null;
 }
+
+export function extraerPatente(texto) {
+  if (typeof texto !== 'string' || !texto) return null;
+  const limpio = texto.slice(0, MAX_ENTRADA).toUpperCase().replace(/CHILE/g, '').replace(/[^A-Z0-9]/g, '');
+  return buscar(limpio, 6, 'LLLLDD', 'LLDDDD') || buscar(limpio, 5, 'LLLDD', 'LLDDD');
+}
+
+// Misma regla que el servidor (backend/src/validation/common.schema.js).
+export const esPatenteValida = p =>
+  typeof p === 'string' && /^(?:[A-Z]{2}\d{4}|[A-Z]{4}\d{2}|[A-Z]{2}\d{3}|[A-Z]{3}\d{2})$/.test(p);
+export const MENSAJE_PATENTE = 'Patente inválida: autos AB1234 o BBCD12, motos AB123 o BCD12.';
 
 // Una sola lectura puede salir mal mientras la cámara se mueve; se acepta cuando se repite.
 export class Estabilizador {
