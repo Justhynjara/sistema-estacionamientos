@@ -57,3 +57,24 @@ describe('arriendos mensuales de la demo', () => {
     assert.equal(debeEntrarMensual(a, [], () => 0.99), false, 'con azar alto no entra en este minuto');
   });
 });
+
+import { filaCierre, tablaCierre } from '../../scripts/demo/lib.mjs';
+
+describe('reporte de cierre de la demo', () => {
+  const dash = { totalTickets: 12, cobros: 10, totalCobrado: 15400, cobradoPorMetodo: { EFECTIVO: 6000, DEBITO: 7400, CREDITO: 2000 },
+    tickets: [{ estado: 'CERRADO', metodo_pago: 'MENSUAL' }, { estado: 'CERRADO', metodo_pago: 'EFECTIVO' }] };
+
+  test('cada estacionamiento suma lo cobrado por medio de pago y cuenta las salidas mensuales', () => {
+    assert.deepEqual(filaCierre('Parking Yungay', dash),
+      { nombre: 'Parking Yungay', entradas: 12, cobros: 10, efectivo: 6000, debito: 7400, credito: 2000, mensual: 1, total: 15400 });
+  });
+
+  test('la tabla en pesos chilenos lista cada estacionamiento y el total del día, de mayor a menor', () => {
+    const md = tablaCierre([filaCierre('B', { ...dash, totalCobrado: 100, cobradoPorMetodo: { EFECTIVO: 100, DEBITO: 0, CREDITO: 0 } }), filaCierre('A', dash)]);
+    const filas = md.split('\n');
+    assert.match(filas[0], /Estacionamiento/);
+    assert.match(filas[2], /^\| A \|/);
+    assert.match(md, /\$15\.400/);
+    assert.match(filas.at(-1), /\*\*Total\*\*.*\$15\.500/);
+  });
+});
