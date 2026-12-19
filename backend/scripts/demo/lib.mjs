@@ -200,3 +200,16 @@ export async function borrarCuentaFlujo(pool) {
   } catch (err) { await client.query('ROLLBACK'); throw err; }
   finally { client.release(); }
 }
+
+// --- Turno de tráfico diario (scripts/demo/turno.mjs) ---
+// Cada ticket decide, a partir de su propio código, cuánto se queda el auto (15–35 min) y cómo se
+// paga. Así el turno no guarda estado: cada ejecución mira los autos dentro y cobra los que cumplieron.
+const numeroDe = (codigo, sal) => crypto.createHash('sha256').update(`${sal}:${codigo}`).digest().readUInt32BE(0);
+export const duracionObjetivo = codigo => 15 + (numeroDe(codigo, 'minutos') % 21);
+// ~40 % efectivo, ~60 % tarjeta (débito o crédito).
+export function metodoDePago(codigo) {
+  const n = numeroDe(codigo, 'pago') % 10;
+  return n < 4 ? 'EFECTIVO' : n < 8 ? 'DEBITO' : 'CREDITO';
+}
+export const debeSalir = (t, ahora = Date.now()) =>
+  t.estado === 'ACTIVO' && ahora - new Date(t.fecha_entrada).getTime() >= duracionObjetivo(t.codigo_qr) * 60_000;

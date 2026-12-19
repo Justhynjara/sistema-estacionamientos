@@ -1,0 +1,52 @@
+name: "Tráfico diario del ambiente demo"
+
+# Autos entrando y saliendo de los estacionamientos de demo, con cada salida cobrada en efectivo,
+# débito o crédito (15–35 min por auto). Corre cada 10 minutos de 08:00 a 23:00 (hora de Chile,
+# verano UTC−3) para ir formando el historial de ventas, y se puede lanzar a mano para mostrarlo
+# en vivo. Solo usa la API demo (scripts/demo/turno.mjs no acepta otra).
+
+on:
+  schedule:
+    - cron: '*/10 11-23 * * *'
+    - cron: '*/10 0-1 * * *'
+  workflow_dispatch:
+    inputs:
+      minutos:
+        description: "Minutos de tráfico (1–60)"
+        type: number
+        default: 9
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trafico-demo
+  cancel-in-progress: false
+
+jobs:
+  turno:
+    name: Turno de tráfico
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      DEMO_SEMILLA: ${{ secrets.DEMO_SEMILLA }}
+      MINUTOS: ${{ inputs.minutos || 9 }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Instalar dependencias del backend
+        working-directory: backend
+        run: npm ci
+      - name: Despertar la API demo
+        run: |
+          for i in $(seq 1 36); do
+            if curl -fsS --max-time 10 https://estacionamientos-api-demo.onrender.com/health > /dev/null; then echo "API lista"; exit 0; fi
+            echo "Esperando a que la API despierte ($i/36)…"; sleep 5
+          done
+          echo "::error::La API demo no respondió en 3 minutos"; exit 1
+      - name: Autos entrando y saliendo
+        working-directory: backend
+        run: |
+          [[ "$MINUTOS" =~ ^[0-9]+$ ]] || { echo "::error::minutos inválido"; exit 1; }
+          node scripts/demo/turno.mjs --minutos "$MINUTOS"
