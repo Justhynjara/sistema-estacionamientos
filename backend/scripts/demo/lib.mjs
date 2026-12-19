@@ -213,3 +213,20 @@ export function metodoDePago(codigo) {
 }
 export const debeSalir = (t, ahora = Date.now()) =>
   t.estado === 'ACTIVO' && ahora - new Date(t.fecha_entrada).getTime() >= duracionObjetivo(t.codigo_qr) * 60_000;
+
+// Clientes con arriendo mensual en la demo: uno en el primer estacionamiento de cada uno de los tres
+// primeros dueños. Sus autos entran y salen sin cobro (método «Mensual») en medio del tráfico normal.
+export const ARRIENDOS_DEMO = [
+  { cliente_nombre: 'Carolina Muñoz', patente: 'KR4521', patente2: '', valor_mensual: 45000 },
+  { cliente_nombre: 'Rodrigo Fuentes', patente: 'HJPT38', patente2: 'BX472', valor_mensual: 50000 },
+  { cliente_nombre: 'Valentina Rojas', patente: 'LS9067', patente2: '', valor_mensual: 40000 }
+];
+
+export const arriendoAPedido = (a, estacionamientoId) => ({
+  estacionamiento_id: estacionamientoId, cliente_nombre: a.cliente_nombre, cliente_email: '',
+  patente: a.patente, patente2: a.patente2 || '', valor_mensual: a.valor_mensual, metodo_pago: 'TRANSFERENCIA'
+});
+
+// Probabilidad por minuto de que llegue el auto del arriendo (si no está dentro): ~1 vez por hora.
+export const debeEntrarMensual = (a, activos, rng = Math.random) =>
+  a.estado === 'ACTIVO' && a.vigente && !activos.some(t => t.patente === a.patente) && rng() < 1 / 60;
