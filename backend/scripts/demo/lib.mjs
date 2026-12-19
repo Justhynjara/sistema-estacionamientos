@@ -244,13 +244,22 @@ export function filaCierre(nombre, d) {
 
 const pesos = n => '$' + Math.round(n).toLocaleString('es-CL').replace(/,/g, '.');
 
-export function tablaCierre(filas) {
+
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// Cuerpo del correo privado del cierre (no se publica en el repositorio ni en los logs).
+export function htmlCierre(filas, pruebas, { fecha, cerrados, errores }) {
   const orden = [...filas].sort((a, b) => b.total - a.total);
   const suma = k => orden.reduce((s, f) => s + f[k], 0);
-  return [
-    '| Estacionamiento | Entradas | Cobros | Efectivo | Débito | Crédito | Mensual | Total |',
-    '|---|---:|---:|---:|---:|---:|---:|---:|',
-    ...orden.map(f => `| ${f.nombre} | ${f.entradas} | ${f.cobros} | ${pesos(f.efectivo)} | ${pesos(f.debito)} | ${pesos(f.credito)} | ${f.mensual} | ${pesos(f.total)} |`),
-    `| **Total** | ${suma('entradas')} | ${suma('cobros')} | ${pesos(suma('efectivo'))} | ${pesos(suma('debito'))} | ${pesos(suma('credito'))} | ${suma('mensual')} | **${pesos(suma('total'))}** |`
-  ].join('\n');
+  const td = (v, der) => `<td style="padding:4px 8px;border:1px solid #ccc${der ? ';text-align:right' : ''}">${v}</td>`;
+  const th = v => `<th style="padding:4px 8px;border:1px solid #ccc;background:#2F5597;color:#fff">${v}</th>`;
+  const tabla = (cab, filasHtml) => `<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px"><tr>${cab.map(th).join('')}</tr>${filasHtml.join('')}</table>`;
+  const ventas = tabla(['Estacionamiento', 'Entradas', 'Cobros', 'Efectivo', 'Débito', 'Crédito', 'Mensual', 'Total'], [
+    ...orden.map(f => `<tr>${td(esc(f.nombre))}${td(f.entradas, 1)}${td(f.cobros, 1)}${td(pesos(f.efectivo), 1)}${td(pesos(f.debito), 1)}${td(pesos(f.credito), 1)}${td(f.mensual, 1)}${td(pesos(f.total), 1)}</tr>`),
+    `<tr style="font-weight:bold">${td('Total')}${td(suma('entradas'), 1)}${td(suma('cobros'), 1)}${td(pesos(suma('efectivo')), 1)}${td(pesos(suma('debito')), 1)}${td(pesos(suma('credito')), 1)}${td(suma('mensual'), 1)}${td(pesos(suma('total')), 1)}</tr>`
+  ]);
+  const tests = tabla(['Proceso', 'Corridas', 'Correctas', 'Con fallas'],
+    pruebas.map(p => `<tr>${td(esc(p.proceso))}${td(p.corridas, 1)}${td(p.correctas, 1)}${td(p.fallas, 1)}</tr>`));
+  return `<div style="font-family:Arial,sans-serif"><h2>Cierre de la demo — ${esc(fecha)}</h2><h3>Lo generado por cada estacionamiento</h3>${ventas}
+<p>Al cierre salieron ${cerrados} autos que seguían dentro. Errores del cierre: ${errores}.</p><h3>Pruebas del día</h3>${tests}</div>`;
 }

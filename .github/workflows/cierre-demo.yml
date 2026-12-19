@@ -2,8 +2,9 @@ name: "Cierre diario del ambiente demo"
 
 # A las 20:10 (hora de Chile, verano UTC−3), después del cierre de los estacionamientos a las 20:00:
 # cobra a los autos que siguen dentro, calcula lo generado hoy por cada estacionamiento y el estado
-# de las pruebas del día, y lo publica como un issue (GitHub avisa por correo a quien sigue el
-# repositorio). Termina el 25-12-2026 igual que el tráfico de demo. Solo usa la API demo.
+# de las pruebas del día, y lo manda por correo al destinatario guardado en el secreto REPORTE_PARA.
+# El reporte no se publica (ni issue ni resumen ni log): el repositorio y sus logs son públicos.
+# Termina el 25-12-2026 igual que el tráfico de demo. Solo usa la API demo.
 
 on:
   schedule:
@@ -13,7 +14,6 @@ on:
 permissions:
   contents: read
   actions: read
-  issues: write
 
 concurrency:
   group: trafico-demo
@@ -55,33 +55,25 @@ jobs:
             sleep 5
           done
           echo "::error::La API demo no respondió en 3 minutos"; exit 1
-      - name: Cobrar a los que quedan y calcular lo generado
-        if: steps.fecha.outputs.seguir == 'si'
-        working-directory: backend
-        run: node scripts/demo/cierre.mjs
       - name: Estado de las pruebas del día
-        if: always() && steps.fecha.outputs.seguir == 'si'
+        if: steps.fecha.outputs.seguir == 'si'
         run: |
           DESDE="${{ steps.fecha.outputs.hoy }}T03:00:00Z"
-          {
-            echo "## Pruebas del día"
-            echo
-            echo "| Proceso | Corridas | Correctas | Con fallas |"
-            echo "|---|---:|---:|---:|"
-            for wf in trafico-demo.yml ci.yml e2e.yml security-qa.yml; do
-              [ -f ".github/workflows/$wf" ] || continue
-              nombre=$(grep -m1 '^name:' ".github/workflows/$wf" | sed 's/^name: *//; s/"//g')
-              datos=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$wf" --created ">=$DESDE" -L 200 --json conclusion -q '[length, (map(select(.conclusion=="success"))|length), (map(select(.conclusion=="failure" or .conclusion=="timed_out"))|length)] | @tsv')
-              read -r n ok mal <<< "$datos"
-              echo "| $nombre | ${n:-0} | ${ok:-0} | ${mal:-0} |"
-            done
-          } > pruebas.md
-          cat pruebas.md
-      - name: Publicar el reporte
-        if: always() && steps.fecha.outputs.seguir == 'si'
-        run: |
-          { cat backend/cierre.md 2>/dev/null || echo "## Lo generado hoy"$'\n\n'"No se pudo calcular (revisa el log del workflow)."; echo; cat pruebas.md 2>/dev/null; echo; echo "Detalle: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; } > reporte.md
-          cat reporte.md >> "$GITHUB_STEP_SUMMARY"
-          F=$(TZ=America/Santiago date +%d-%m-%Y)
-          url=$(gh issue create -R "$GITHUB_REPOSITORY" --title "Cierre demo $F" --body-file reporte.md)
-          gh issue close -R "$GITHUB_REPOSITORY" "$url" --reason completed
+          : > pruebas.tsv
+          for wf in trafico-demo.yml ci.yml e2e.yml security-qa.yml; do
+            [ -f ".github/workflows/$wf" ] || continue
+            nombre=$(grep -m1 '^name:' ".github/workflows/$wf" | sed 's/^name: *//; s/"//g')
+            datos=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$wf" --created ">=$DESDE" -L 200 --json conclusion -q '[length, (map(select(.conclusion=="success"))|length), (map(select(.conclusion=="failure" or .conclusion=="timed_out"))|length)] | @tsv')
+            printf '%s\t%s\n' "$nombre" "$datos" >> pruebas.tsv
+          done
+      - name: Cobrar a los que quedan y enviar el reporte por correo
+        if: steps.fecha.outputs.seguir == 'si'
+        working-directory: backend
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          REPORTE_PARA: ${{ secrets.REPORTE_PARA }}
+        run: node scripts/demo/cierre.mjs ../pruebas.tsv
