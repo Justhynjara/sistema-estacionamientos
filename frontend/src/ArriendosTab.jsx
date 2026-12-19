@@ -145,7 +145,7 @@ export default function ArriendosTab({ parking = [], onCambio }) {
 
   return (
     <div>
-      <div className="card-head">
+      <div className="card card-head">
         <div>
           <h2>Arriendos mensuales</h2>
           <p className="muted small" style={{ margin: 0 }}>
@@ -161,7 +161,7 @@ export default function ArriendosTab({ parking = [], onCambio }) {
       {arriendos === null && !error && <p className="loading-line"><span className="spinner" />Cargando arriendos...</p>}
       {arriendos && (
         <>
-          <p className="small">{activos.length} activos{porVencer > 0 && <> · <span className="badge warn">{porVencer} por vencer o vencidos</span></>}</p>
+          <p className="badge info">{activos.length} {activos.length === 1 ? 'arriendo activo' : 'arriendos activos'}{porVencer > 0 && <> · {porVencer} por vencer o vencido{porVencer === 1 ? '' : 's'}</>}</p>
           {arriendos.length === 0 ? (
             <p className="muted">Aún no tienes arriendos mensuales.</p>
           ) : (

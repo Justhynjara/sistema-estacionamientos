@@ -293,7 +293,7 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
             <span className="badge info">{cobro.estacionamiento_nombre}</span>
           </div>
           {cobro.minutos != null && (
-            <p className="muted"><Icon name="clock" size={16} /> {formatDuracion(cobro.minutos)} estacionado · Tarifa {cobro.tarifa}</p>
+            <p className="muted"><Icon name="clock" size={16} /> {formatDuracion(cobro.minutos)} estacionado{!cobro.mensual && <> · Tarifa {cobro.tarifa}</>}</p>
           )}
           {cobro.descuento > 0 && (
             <p className="badge ok">Descuento por reserva ya pagada: -${cobro.descuento.toLocaleString('es-CL')}</p>
