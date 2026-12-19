@@ -1,9 +1,13 @@
 // Cierre del día de la demo (20:00, hora de Chile): cobra a los autos que siguen dentro, para que no
-// pasen la noche acumulando tiempo, y escribe en cierre.md lo generado hoy por cada estacionamiento.
-//   DEMO_SEMILLA=... node scripts/demo/cierre.mjs
+// pasen la noche acumulando tiempo, y manda por correo, solo al destinatario configurado, lo generado
+// hoy por cada estacionamiento y el estado de las pruebas del día. El reporte no se publica: el
+// repositorio y sus logs son públicos, así que aquí solo se registra si el correo salió.
+//   DEMO_SEMILLA=... SMTP_HOST=... SMTP_PORT=... SMTP_USER=... SMTP_PASS=... SMTP_FROM=... \
+//   REPORTE_PARA=... node scripts/demo/cierre.mjs pruebas.tsv
 // Solo corre contra la API demo; nunca contra producción.
-import { writeFileSync } from 'node:fs';
-import { credencialesDuenos, metodoDePago, filaCierre, tablaCierre } from './lib.mjs';
+import { readFileSync } from 'node:fs';
+import nodemailer from 'nodemailer';
+import { credencialesDuenos, metodoDePago, filaCierre, htmlCierre } from './lib.mjs';
 
 const API = 'https://estacionamientos-api-demo.onrender.com';
 let errores = 0, cerrados = 0;
@@ -19,7 +23,8 @@ async function http(metodo, ruta, { token, body } = {}) {
   return data;
 }
 
-if (!process.env.DEMO_SEMILLA) { console.error('Falta DEMO_SEMILLA.'); process.exit(1); }
+const faltan = ['DEMO_SEMILLA', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'REPORTE_PARA'].filter(k => !process.env[k]);
+if (faltan.length) { console.error(`Faltan secretos: ${faltan.join(', ')}.`); process.exit(1); }
 const filas = [];
 for (const c of credencialesDuenos(process.env.DEMO_SEMILLA)) {
   let token;
@@ -35,8 +40,20 @@ for (const c of credencialesDuenos(process.env.DEMO_SEMILLA)) {
     catch (e) { errores++; console.warn(`${p.nombre}: ${e.message}`); }
   }
 }
-const hoy = new Date().toLocaleDateString('es-CL', { timeZone: 'America/Santiago' });
-const md = `## Lo generado hoy (${hoy})\n\n${tablaCierre(filas)}\n\nAl cierre salieron ${cerrados} autos que seguían dentro. Errores del cierre: ${errores}.\n`;
-writeFileSync('cierre.md', md);
-console.log(md);
+const fecha = new Date().toLocaleDateString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '-');
+let pruebas = [];
+try {
+  pruebas = readFileSync(process.argv[2] || 'pruebas.tsv', 'utf8').trim().split('\n').filter(Boolean)
+    .map(l => { const [proceso, corridas, correctas, fallas] = l.split('\t'); return { proceso, corridas, correctas, fallas }; });
+} catch { console.warn('Sin resumen de pruebas.'); }
+const puerto = Number(process.env.SMTP_PORT || 587);
+const transporte = nodemailer.createTransport({
+  host: process.env.SMTP_HOST, port: puerto, secure: puerto === 465, requireTLS: puerto !== 465,
+  auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+});
+await transporte.sendMail({
+  from: process.env.SMTP_FROM || process.env.SMTP_USER, to: process.env.REPORTE_PARA,
+  subject: `Cierre demo ${fecha}`, html: htmlCierre(filas, pruebas, { fecha, cerrados, errores })
+});
+console.log(`Reporte enviado: ${filas.length} estacionamientos, ${cerrados} autos cobrados al cierre, ${errores} errores.`);
 if (!filas.length) process.exit(1);

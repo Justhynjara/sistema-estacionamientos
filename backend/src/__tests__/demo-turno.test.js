@@ -58,7 +58,7 @@ describe('arriendos mensuales de la demo', () => {
   });
 });
 
-import { filaCierre, tablaCierre } from '../../scripts/demo/lib.mjs';
+import { filaCierre } from '../../scripts/demo/lib.mjs';
 
 describe('reporte de cierre de la demo', () => {
   const dash = { totalTickets: 12, cobros: 10, totalCobrado: 15400, cobradoPorMetodo: { EFECTIVO: 6000, DEBITO: 7400, CREDITO: 2000 },
@@ -69,12 +69,19 @@ describe('reporte de cierre de la demo', () => {
       { nombre: 'Parking Yungay', entradas: 12, cobros: 10, efectivo: 6000, debito: 7400, credito: 2000, mensual: 1, total: 15400 });
   });
 
-  test('la tabla en pesos chilenos lista cada estacionamiento y el total del día, de mayor a menor', () => {
-    const md = tablaCierre([filaCierre('B', { ...dash, totalCobrado: 100, cobradoPorMetodo: { EFECTIVO: 100, DEBITO: 0, CREDITO: 0 } }), filaCierre('A', dash)]);
-    const filas = md.split('\n');
-    assert.match(filas[0], /Estacionamiento/);
-    assert.match(filas[2], /^\| A \|/);
-    assert.match(md, /\$15\.400/);
-    assert.match(filas.at(-1), /\*\*Total\*\*.*\$15\.500/);
+});
+
+import { htmlCierre } from '../../scripts/demo/lib.mjs';
+
+describe('correo del cierre de la demo', () => {
+  const f = { nombre: 'Parking <Prat>', entradas: 4, cobros: 4, efectivo: 2664, debito: 936, credito: 960, mensual: 1, total: 4560 };
+  test('arma una tabla HTML con cada estacionamiento, el total y las pruebas del día, escapando los nombres', () => {
+    const html = htmlCierre([f], [{ proceso: 'CI', corridas: 20, correctas: 19, fallas: 1 }], { fecha: '19-12-2026', cerrados: 2, errores: 0 });
+    assert.match(html, /Parking &lt;Prat&gt;/);
+    assert.doesNotMatch(html, /<Prat>/);
+    assert.match(html, /\$4\.560/);
+    assert.match(html, /Total/);
+    assert.match(html, /CI<\/td><td[^>]*>20<\/td><td[^>]*>19<\/td><td[^>]*>1</);
+    assert.match(html, /19-12-2026/);
   });
 });
