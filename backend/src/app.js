@@ -16,6 +16,7 @@ import solicitudRoutes from './routes/solicitud.routes.js';
 import contratoRoutes from './routes/contrato.routes.js';
 import liquidacionRoutes from './routes/liquidacion.routes.js';
 import reporteRoutes from './routes/reporte.routes.js';
+import arriendoRoutes from './routes/arriendo.routes.js';
 import {notFoundHandler,errorHandler} from './middleware/error.middleware.js';
 
 export function corsOrigin(origin,callback){
@@ -72,6 +73,7 @@ app.use('/api/solicitudes',solicitudRoutes);
 app.use('/api/contratos',contratoRoutes);
 app.use('/api/liquidaciones',liquidacionRoutes);
 app.use('/api/reportes',reporteRoutes);
+app.use('/api/arriendos',arriendoRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

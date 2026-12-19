@@ -67,7 +67,8 @@ export async function calcularLiquidacion(clienteId, periodo, { desde = null, db
   const r = await db.query(
     `SELECT e.id AS estacionamiento_id, e.nombre,
             COALESCE(t.total, 0)::float8 AS cobrado_tickets, COALESCE(t.cantidad, 0)::int AS cantidad_tickets,
-            COALESCE(p.total, 0)::float8 AS cobrado_reservas, COALESCE(p.cantidad, 0)::int AS cantidad_reservas
+            COALESCE(p.total, 0)::float8 AS cobrado_reservas, COALESCE(p.cantidad, 0)::int AS cantidad_reservas,
+            COALESCE(a.total, 0)::float8 AS cobrado_arriendos, COALESCE(a.cantidad, 0)::int AS cantidad_arriendos
        FROM estacionamientos e
        LEFT JOIN LATERAL (
          SELECT SUM(monto) AS total, COUNT(*) AS cantidad FROM tickets
@@ -77,21 +78,28 @@ export async function calcularLiquidacion(clienteId, periodo, { desde = null, db
          SELECT SUM(monto) AS total, COUNT(*) AS cantidad FROM payments
           WHERE estacionamiento_id = e.id AND tipo = 'RESERVA' AND estado = 'APROBADO' AND created_at >= $2 AND created_at < $3
        ) p ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT SUM(ap.monto) AS total, COUNT(*) AS cantidad FROM arriendo_pagos ap
+           JOIN arriendos_mensuales am ON am.id = ap.arriendo_id
+          WHERE am.estacionamiento_id = e.id AND ap.created_at >= $2 AND ap.created_at < $3
+       ) a ON TRUE
       WHERE e.cliente_id = $1
       ORDER BY e.nombre`,
     [clienteId, desdeReal, fin]
   );
-  const detalle = r.rows.map(f => ({ ...f, cobrado_tickets: Math.round(f.cobrado_tickets), cobrado_reservas: Math.round(f.cobrado_reservas) }));
+  const detalle = r.rows.map(f => ({ ...f, cobrado_tickets: Math.round(f.cobrado_tickets), cobrado_reservas: Math.round(f.cobrado_reservas), cobrado_arriendos: Math.round(f.cobrado_arriendos) }));
   const suma = campo => detalle.reduce((s, f) => s + f[campo], 0);
   const cobrado_tickets = suma('cobrado_tickets');
   const cobrado_reservas = suma('cobrado_reservas');
-  const ingresos = cobrado_tickets + cobrado_reservas;
+  const cobrado_arriendos = suma('cobrado_arriendos');
+  const ingresos = cobrado_tickets + cobrado_reservas + cobrado_arriendos;
   const comision = Math.round(ingresos * PORCENTAJE_COMISION / 100);
   const saldo = comision - cobrado_reservas;
   return {
     periodo, desde: desdeReal, hasta: fin,
     cobrado_tickets, cantidad_tickets: suma('cantidad_tickets'),
     cobrado_reservas, cantidad_reservas: suma('cantidad_reservas'),
+    cobrado_arriendos, cantidad_arriendos: suma('cantidad_arriendos'),
     ingresos, porcentaje: PORCENTAJE_COMISION, comision, saldo,
     estado: estadoSegun(ingresos, saldo),
     detalle
@@ -118,7 +126,7 @@ async function enviarCorreoLiquidacion(dueno, l) {
     subject: `Tu liquidación de ${mes} — Estacionados`,
     html: `<p>Hola ${escapeHtml(dueno.nombre)}:</p>
 <p>Esta es tu liquidación de ${mes}:</p>
-<table>${fila('Cobrado en tus recintos', clp(l.cobrado_tickets))}${fila(`Reservas (${l.cantidad_reservas})`, clp(l.cobrado_reservas))}${fila(`Comisión ${l.porcentaje} % (IVA incluido)`, clp(l.comision))}${fila('Menos reservas ya recaudadas', '-' + clp(l.cobrado_reservas))}</table>
+<table>${fila('Cobrado en tus recintos', clp(l.cobrado_tickets))}${fila(`Reservas (${l.cantidad_reservas})`, clp(l.cobrado_reservas))}${l.cobrado_arriendos ? fila(`Arriendos mensuales (${l.cantidad_arriendos})`, clp(l.cobrado_arriendos)) : ''}${fila(`Comisión ${l.porcentaje} % (IVA incluido)`, clp(l.comision))}${fila('Menos reservas ya recaudadas', '-' + clp(l.cobrado_reservas))}</table>
 ${cierre}`
   });
 }
@@ -153,11 +161,11 @@ export async function generarLiquidaciones(periodo = periodoAnterior(), { ahora 
       const l = await calcularLiquidacion(d.id, periodo, { desde: d.firmado_en });
       const ins = await pool.query(
         `INSERT INTO liquidaciones(cliente_id,periodo,desde,hasta,cobrado_tickets,cantidad_tickets,cobrado_reservas,cantidad_reservas,
-                                   ingresos,porcentaje,comision,saldo,estado,detalle)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)
+                                   cobrado_arriendos,cantidad_arriendos,ingresos,porcentaje,comision,saldo,estado,detalle)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb)
          ON CONFLICT (cliente_id, periodo) DO NOTHING RETURNING id`,
         [d.id, fecha, l.desde, l.hasta, l.cobrado_tickets, l.cantidad_tickets, l.cobrado_reservas, l.cantidad_reservas,
-         l.ingresos, l.porcentaje, l.comision, l.saldo, l.estado, JSON.stringify(l.detalle)]
+         l.cobrado_arriendos, l.cantidad_arriendos, l.ingresos, l.porcentaje, l.comision, l.saldo, l.estado, JSON.stringify(l.detalle)]
       );
       if (!ins.rowCount) continue;
       creadas++;
@@ -197,7 +205,7 @@ export function startLiquidacionSweeper(log = logger) {
   setInterval(correr, 60 * 60000).unref();
 }
 
-const NUMERICOS = ['cobrado_tickets', 'cobrado_reservas', 'ingresos', 'porcentaje', 'comision', 'saldo'];
+const NUMERICOS = ['cobrado_tickets', 'cobrado_reservas', 'cobrado_arriendos', 'ingresos', 'porcentaje', 'comision', 'saldo'];
 const aNumeros = f => ({ ...f, ...Object.fromEntries(NUMERICOS.map(k => [k, Number(f[k])])) });
 
 const errorConEstado = (mensaje, status) => Object.assign(new ErrorNegocio(mensaje), { status });
@@ -214,7 +222,7 @@ async function firmaVigente(clienteId) {
 export async function liquidacionesDelDueno(clienteId) {
   const r = await pool.query(
     `SELECT id, to_char(periodo,'YYYY-MM') AS periodo, desde, hasta, cobrado_tickets, cantidad_tickets, cobrado_reservas,
-            cantidad_reservas, ingresos, porcentaje, comision, saldo, estado, detalle, pagada_en, created_at
+            cantidad_reservas, cobrado_arriendos, cantidad_arriendos, ingresos, porcentaje, comision, saldo, estado, detalle, pagada_en, created_at
        FROM liquidaciones WHERE cliente_id=$1 ORDER BY periodo DESC`,
     [clienteId]
   );
@@ -246,7 +254,7 @@ export async function iniciarPagoLiquidacion(clienteId, liquidacionId) {
 export async function liquidacionesAdmin(periodo = null) {
   const r = await pool.query(
     `SELECT l.id, to_char(l.periodo,'YYYY-MM') AS periodo, l.cobrado_tickets, l.cantidad_tickets, l.cobrado_reservas,
-            l.cantidad_reservas, l.ingresos, l.porcentaje, l.comision, l.saldo, l.estado, l.pagada_en, l.created_at,
+            l.cantidad_reservas, l.cobrado_arriendos, l.cantidad_arriendos, l.ingresos, l.porcentaje, l.comision, l.saldo, l.estado, l.pagada_en, l.created_at,
             u.nombre AS cliente_nombre, u.email AS cliente_email
        FROM liquidaciones l LEFT JOIN usuarios u ON u.id = l.cliente_id
       WHERE ($1::date IS NULL OR l.periodo = $1::date)

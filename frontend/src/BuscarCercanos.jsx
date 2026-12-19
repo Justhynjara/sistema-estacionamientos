@@ -10,6 +10,7 @@ import { geocode } from './utils/geo.js';
 import { imprimirTicket } from './utils/print.js';
 import { qrPayload } from './utils/qr.js';
 import { redirectToWebpay } from './utils/webpay.js';
+import { esPatenteValida, MENSAJE_PATENTE } from './utils/patenteOcr.js';
 import Icon from './Icon.jsx';
 import Capacidad from './Capacidad.jsx';
 import Tarifa from './Tarifa.jsx';
@@ -381,8 +382,8 @@ export default function BuscarCercanos({ reservaCodigoInicial, reservaRecienPaga
     // Se revisa antes de enviar (igual que el servidor): una patente mal escrita no llega a gastar un
     // intento del límite de reservas, y un campo con solo espacios ya no deja el botón sin respuesta.
     const patente = patenteReserva.replace(/[\s.\-·]/g, '').toUpperCase();
-    if (!/^[A-Z0-9]{5,8}$/.test(patente) || (patente.match(/[A-Z]/g) || []).length < 2) {
-      setReservaError('Patente inválida: usa el formato AB1234 o BBCD12.');
+    if (!esPatenteValida(patente)) {
+      setReservaError(MENSAJE_PATENTE);
       return;
     }
     setReservandoId(p.id); setReservaError('');

@@ -5,6 +5,7 @@ import { getIO } from '../sockets/io.js';
 import { calcularTarifa } from '../utils/tarifa.js';
 import { firmarCotizacion, verificarCotizacion } from '../utils/cotizacion.js';
 import { motivoNoReservable } from '../utils/horario.js';
+import { arriendoDePatente } from './arriendo.service.js';
 
 const RESERVATION_TTL_MIN_DEFAULT = 10;
 
@@ -50,6 +51,8 @@ export async function exigirPatenteLibre(db, estacionamientoId, patente){
     : `La patente ${patente} ya tiene una reserva vigente en este estacionamiento`);
 }
 
+// Con arriendo mensual vigente, el auto entra a su cupo ya asegurado: no descuenta otro y la salida
+// será de $0. Con el arriendo vencido entra como cualquier auto (se cobra), y se avisa al dueño.
 export async function createTicket(estacionamientoId, patente, clienteId){
   const client=await pool.connect();
   try {
@@ -60,21 +63,34 @@ export async function createTicket(estacionamientoId, patente, clienteId){
     );
     if(!p.rowCount) throw new ErrorNegocio('Estacionamiento no encontrado');
     if(p.rows[0].cliente_id !== clienteId) throw new ErrorNegocio('Este estacionamiento no te pertenece');
-    if(p.rows[0].cupos_disponibles <= 0) throw new ErrorNegocio('Sin cupos disponibles');
+    const arriendo=await arriendoDePatente(client, estacionamientoId, patente);
+    const mensual=arriendo?.vigente ? arriendo : null;
+    if(!mensual && p.rows[0].cupos_disponibles <= 0) throw new ErrorNegocio('Sin cupos disponibles');
     await exigirPatenteLibre(client, estacionamientoId, patente);
+    if(mensual){
+      const dentro=await client.query(
+        `SELECT patente FROM tickets WHERE arriendo_id=$1 AND estado='ACTIVO' LIMIT 1`, [mensual.id]);
+      if(dentro.rowCount) throw new ErrorNegocio(`El otro vehículo de este arriendo (${dentro.rows[0].patente}) ya está dentro`);
+    }
 
     const qr=generateQR();
     const t=await client.query(
-      `INSERT INTO tickets(estacionamiento_id,codigo_qr,patente)
-       VALUES($1,$2,$3) RETURNING *`, [estacionamientoId,qr,patente || null]
+      `INSERT INTO tickets(estacionamiento_id,codigo_qr,patente,arriendo_id)
+       VALUES($1,$2,$3,$4) RETURNING *`, [estacionamientoId,qr,patente || null,mensual?.id || null]
     );
-    const upd=await client.query(
+    const upd=mensual ? null : await client.query(
       'UPDATE estacionamientos SET cupos_disponibles=cupos_disponibles-1 WHERE id=$1 RETURNING cupos_disponibles,cupo_maximo',
       [estacionamientoId]
     );
     await client.query('COMMIT');
-    emitCupos(estacionamientoId, upd.rows[0].cupos_disponibles, upd.rows[0].cupo_maximo);
-    return t.rows[0];
+    if(upd) emitCupos(estacionamientoId, upd.rows[0].cupos_disponibles, upd.rows[0].cupo_maximo);
+    const ticket=t.rows[0];
+    if(arriendo) ticket.arriendo={
+      estado: arriendo.vigente ? 'VIGENTE' : 'VENCIDO',
+      cliente_nombre: arriendo.cliente_nombre,
+      pagado_hasta: arriendo.pagado_hasta
+    };
+    return ticket;
   } catch(e){ await client.query('ROLLBACK'); throw e; }
   finally { client.release(); }
 }
@@ -91,6 +107,8 @@ export async function closeTicket(qr, clienteId, metodoPago, cotizacion=null){
     if(!t.rowCount) throw new ErrorNegocio('Ticket activo no encontrado');
     const row=t.rows[0];
     if(row.cliente_id !== clienteId) throw new ErrorNegocio('Este ticket no pertenece a uno de tus estacionamientos');
+    if(row.arriendo_id) return await cerrarMensual(client,row);
+    if(metodoPago==='MENSUAL') throw new ErrorNegocio('Este vehículo no tiene arriendo mensual: elige efectivo, débito o crédito');
     const actual=await calcularMonto(row.id,row.fecha_entrada,row.precio_minuto,row.tarifa_minima,undefined,row.tarifas_horario,client);
     // Si el dueño cotizó hace poco, se cobra lo que le dijo al cliente; nunca más que el cálculo
     // actual (p. ej. si el admin bajó la tarifa entremedio).
@@ -113,6 +131,20 @@ export async function closeTicket(qr, clienteId, metodoPago, cotizacion=null){
   finally { client.release(); }
 }
 
+// Salida de un auto con arriendo mensual: $0 y método MENSUAL. El cupo sigue asegurado para el
+// arrendatario, salvo que el arriendo se haya terminado mientras estaba dentro.
+async function cerrarMensual(client,row){
+  await client.query(
+    `UPDATE tickets SET fecha_salida=NOW(), estado='CERRADO', monto=0, metodo_pago='MENSUAL' WHERE id=$1`, [row.id]);
+  const a=await client.query(`SELECT estado FROM arriendos_mensuales WHERE id=$1`, [row.arriendo_id]);
+  const upd=a.rows[0]?.estado==='ACTIVO' ? null : await client.query(
+    `UPDATE estacionamientos SET cupos_disponibles=LEAST(cupo_maximo,cupos_disponibles+1)
+     WHERE id=$1 RETURNING cupos_disponibles,cupo_maximo`, [row.estacionamiento_id]);
+  await client.query('COMMIT');
+  if(upd) emitCupos(row.estacionamiento_id, upd.rows[0].cupos_disponibles, upd.rows[0].cupo_maximo);
+  return {...row,monto:0,descuentoReserva:0,estado:'CERRADO',metodo_pago:'MENSUAL'};
+}
+
 export async function quoteTicket(qr, clienteId){
   const t=await pool.query(
     `SELECT t.*, e.precio_minuto, e.tarifa_minima, e.tarifas_horario, e.cliente_id, e.nombre AS estacionamiento_nombre, e.direccion AS estacionamiento_direccion
@@ -122,6 +154,10 @@ export async function quoteTicket(qr, clienteId){
   if(!t.rowCount) throw new ErrorNegocio('Ticket activo no encontrado');
   const row=t.rows[0];
   if(row.cliente_id !== clienteId) throw new ErrorNegocio('Este ticket no pertenece a uno de tus estacionamientos');
+  if(row.arriendo_id){
+    const minutos=Math.max(0,Math.ceil((Date.now()-new Date(row.fecha_entrada).getTime())/60000));
+    return {...row, monto:0, minutos, descuentoReserva:0, mensual:true};
+  }
   const {monto,descuento,minutos}=await calcularMonto(row.id,row.fecha_entrada,row.precio_minuto,row.tarifa_minima,undefined,row.tarifas_horario);
   const {token,expira}=firmarCotizacion({codigo_qr:row.codigo_qr,monto,descuento,minutos});
   return {...row, monto, minutos, descuentoReserva:descuento, cotizacion:token, cotizacion_expira:expira};

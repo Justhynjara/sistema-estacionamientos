@@ -65,3 +65,18 @@ describe('PagosTab', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('no tiene un saldo pendiente');
   });
 });
+
+describe('PagosTab — arriendos mensuales', () => {
+  test('la liquidación muestra la línea de arriendos mensuales cuando los hay', async () => {
+    api.get.mockResolvedValue({ data: { liquidaciones: [{ ...pendiente, cobrado_arriendos: 90000, cantidad_arriendos: 2 }], enCurso } });
+    render(<PagosTab />);
+    expect(await screen.findByText('Arriendos mensuales (2)')).toBeInTheDocument();
+    expect(screen.getByText('$90.000')).toBeInTheDocument();
+  });
+
+  test('sin arriendos no aparece la línea', async () => {
+    render(<PagosTab />);
+    await screen.findAllByText(/liquidación de/i);
+    expect(screen.queryByText(/arriendos mensuales/i)).not.toBeInTheDocument();
+  });
+});

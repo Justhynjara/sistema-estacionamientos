@@ -337,3 +337,55 @@ describe('ClientePanel — leer la patente con la cámara', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(/pago recibido/i);
   });
 });
+
+describe('ClientePanel — arriendos mensuales', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.get.mockImplementation(url => {
+      if (url === '/parking/mine') return Promise.resolve({ data: parking });
+      if (url === '/tickets/active') return Promise.resolve({ data: [activo] });
+      return Promise.resolve({ data: [] });
+    });
+  });
+
+  async function emitir(user, respuesta) {
+    api.post.mockResolvedValue({ data: { codigo_qr: 'QR-9', patente: 'AB1234', fecha_entrada: new Date().toISOString(), ...respuesta } });
+    render(<ClientePanel />);
+    await user.click(await screen.findByRole('button', { name: /abrir parking centro/i }));
+    await user.click(await screen.findByRole('button', { name: /emitir ticket en parking centro/i }));
+    await user.type(screen.getByLabelText('Patente del vehículo'), 'AB1234');
+    await user.click(screen.getByRole('button', { name: /confirmar emisión/i }));
+  }
+
+  test('con arriendo vigente, la entrada avisa en verde que no se cobra', async () => {
+    const user = userEvent.setup();
+    await emitir(user, { arriendo: { estado: 'VIGENTE', cliente_nombre: 'Ana Pérez', pagado_hasta: '2027-01-18' } });
+    expect(await screen.findByText(/arriendo mensual vigente hasta el 18-01-2027 \(ana pérez\) — no se cobra/i)).toBeInTheDocument();
+  });
+
+  test('con arriendo vencido, avisa en amarillo que se cobra como auto normal', async () => {
+    const user = userEvent.setup();
+    await emitir(user, { arriendo: { estado: 'VENCIDO', cliente_nombre: 'Ana Pérez', pagado_hasta: '2026-12-10' } });
+    expect(await screen.findByText(/arriendo mensual vencido el 10-12-2026: se cobra como auto normal/i)).toBeInTheDocument();
+  });
+
+  test('la salida de un auto con arriendo se confirma sin cobro y se registra como Mensual', async () => {
+    api.post.mockImplementation((url, body) => {
+      if (url === '/tickets/quote') return Promise.resolve({ data: { monto: 0, mensual: true, minutos: 40, patente: 'AB1234', estacionamiento_nombre: 'Parking Centro', fecha_entrada: activo.fecha_entrada } });
+      if (url === '/tickets/close') return Promise.resolve({ data: { estado: 'CERRADO', monto: 0, codigo_qr: body.codigo_qr, metodo_pago: 'MENSUAL', patente: 'AB1234', estacionamiento_nombre: 'Parking Centro', fecha_entrada: activo.fecha_entrada } });
+    });
+    const user = userEvent.setup();
+    render(<ClientePanel />);
+    await abrirParkingYCobrarDeLaFila(user);
+    expect(await screen.findByText(/arriendo mensual — no se cobra/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^efectivo$/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /registrar salida/i }));
+    expect(api.post).toHaveBeenCalledWith('/tickets/close', { codigo_qr: 'QR-1', metodo_pago: 'MENSUAL', cotizacion: undefined });
+    expect(await screen.findByText(/salida registrada \(arriendo mensual\)/i)).toBeInTheDocument();
+  });
+
+  test('el panel tiene la pestaña Arriendos mensuales', async () => {
+    render(<ClientePanel />);
+    expect(screen.getByRole('tab', { name: /arriendos mensuales/i })).toBeInTheDocument();
+  });
+});
