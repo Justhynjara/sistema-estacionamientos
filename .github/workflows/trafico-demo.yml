@@ -64,7 +64,7 @@ jobs:
         run: |
           for i in $(seq 1 96); do  # hasta 8 min: el plan gratuito de Render a veces tarda en despertar
             if curl -fsS --max-time 10 https://estacionamientos-api-demo.onrender.com/health > /dev/null; then echo "API lista"; exit 0; fi
-            echo "Esperando a que la API despierte ($i/36)…"; sleep 5
+            echo "Esperando a que la API despierte ($i/96)…"; sleep 5
           done
           echo "::error::La API demo no respondió en 8 minutos"; exit 1
       - name: Autos entrando y saliendo
