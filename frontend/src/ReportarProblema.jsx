@@ -6,16 +6,17 @@ import Icon from './Icon.jsx';
 // - Con sesión (dueños): datos de la cuenta, estacionamiento opcional y «Mis reportes» con su estado.
 // - `publico` (conductores, que usan la web sin cuenta): piden nombre y correo; el seguimiento va por correo.
 
-const CATEGORIAS = [
+export const CATEGORIAS = [
+  ['CONSULTA', 'Consulta o solicitud'],
   ['PAGO', 'Pago'],
   ['RESERVA', 'Reserva o ticket'],
   ['CUENTA', 'Acceso a la cuenta'],
   ['ESTACIONAMIENTO', 'Estacionamiento'],
   ['OTRO', 'Otro']
 ];
-const NOMBRE_CATEGORIA = Object.fromEntries(CATEGORIAS);
-const NOMBRE_ESTADO = { RECIBIDO: 'Recibido', EN_CURSO: 'En curso', RESUELTO: 'Resuelto' };
-const CLASE_ESTADO = { RECIBIDO: 'info', EN_CURSO: 'info', RESUELTO: 'ok' };
+export const NOMBRE_CATEGORIA = Object.fromEntries(CATEGORIAS);
+export const NOMBRE_ESTADO = { RECIBIDO: 'Recibido', EN_CURSO: 'En curso', RESUELTO: 'Resuelto' };
+export const CLASE_ESTADO = { RECIBIDO: 'info', EN_CURSO: 'info', RESUELTO: 'ok' };
 const MAX_DETALLE = 2000;
 const VACIO = { nombre: '', email: '', categoria: '', asunto: '', detalle: '', referencia: '', estacionamientoId: '', sitio: '' };
 const CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -38,7 +39,8 @@ function validar(f, publico) {
   return '';
 }
 
-export default function ReportarProblema({ rol, publico = false, referenciaInicial = '', titulo = 'Reportar un problema', onCerrar }) {
+// mostrarLista=false: dentro de la pestaña Soporte, que ya lista las solicitudes. onEnviado: avisa el envío.
+export default function ReportarProblema({ rol, publico = false, referenciaInicial = '', titulo = 'Reportar un problema', onCerrar, mostrarLista = true, onEnviado }) {
   const esDueno = !publico && rol === 'CLIENTE';
   const [form, setForm] = useState(() => ({ ...VACIO, referencia: referenciaInicial || '' }));
   const [recintos, setRecintos] = useState([]);
@@ -60,9 +62,9 @@ export default function ReportarProblema({ rol, publico = false, referenciaInici
 
   useEffect(() => {
     if (publico) return;
-    cargarReportes();
+    if (mostrarLista) cargarReportes();
     if (esDueno) api.get('/parking/mine').then(r => setRecintos(r.data || [])).catch(() => setRecintos([]));
-  }, [esDueno, publico]);
+  }, [esDueno, publico, mostrarLista]);
 
   const cambiar = campo => e => setForm(f => ({ ...f, [campo]: e.target.value }));
 
@@ -86,7 +88,8 @@ export default function ReportarProblema({ rol, publico = false, referenciaInici
         ? `Recibimos tu reporte ${r.data.jiraKey}. Te enviamos la confirmación a tu correo.`
         : 'Recibimos tu reporte. Te enviaremos la confirmación a tu correo con su número.');
       setForm(VACIO);
-      if (!publico) cargarReportes();
+      if (!publico && mostrarLista) cargarReportes();
+      onEnviado?.(r.data);
     } catch (err) {
       setError(mensajeError(err, 'No pudimos enviar tu reporte. Intenta de nuevo en unos minutos.'));
     } finally {
@@ -148,7 +151,7 @@ export default function ReportarProblema({ rol, publico = false, referenciaInici
         <button type="submit" disabled={enviando}>{enviando ? 'Enviando…' : 'Enviar reporte'}</button>
       </form>
 
-      {!publico && <>
+      {!publico && mostrarLista && <>
       <h4>Mis reportes</h4>
       {reportes === null && <p className="muted">Cargando…</p>}
       {reportes?.length === 0 && <p className="muted">Aún no has enviado reportes.</p>}

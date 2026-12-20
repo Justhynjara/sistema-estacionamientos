@@ -4,8 +4,8 @@ import { auth } from '../middleware/auth.middleware.js';
 import { roles } from '../middleware/role.middleware.js';
 import { validateBody } from '../middleware/validate.middleware.js';
 import { responderErrorNegocio } from '../utils/errores.js';
-import { crearReporteSchema, crearReportePublicoSchema } from '../validation/reporte.schema.js';
-import { crearReporte, crearReportePublico, misReportes } from '../services/reporte.service.js';
+import { crearReporteSchema, crearReportePublicoSchema, mensajeReporteSchema } from '../validation/reporte.schema.js';
+import { crearReporte, crearReportePublico, misReportes, verReporte, responderReporte } from '../services/reporte.service.js';
 import { realIp } from '../middleware/rateLimit.middleware.js';
 
 const r = Router();
@@ -44,6 +44,29 @@ r.post('/publico', reportePublicoLimiter, validateBody(crearReportePublicoSchema
 
 r.get('/mios', auth, roles('USUARIO', 'CLIENTE'), async (req, res) => {
   res.set('Cache-Control', 'no-store').json(await misReportes(req.user.id));
+});
+
+// Conversación de una solicitud propia (ver y responder). Un id ajeno o inválido da 404.
+r.get('/:id', auth, roles('USUARIO', 'CLIENTE'), async (req, res) => {
+  const rep = await verReporte(req.user.id, req.params.id);
+  if (!rep) return res.status(404).json({ error: 'Solicitud no encontrada' });
+  res.set('Cache-Control', 'no-store').json(rep);
+});
+
+// 20 mensajes por cuenta por hora: una conversación normal no se acerca, y no se puede llenar Jira.
+const mensajeLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: req => `usuario:${req.user.id}`,
+  message: { error: 'Enviaste muchos mensajes en la última hora. Intenta nuevamente más tarde.' }
+});
+
+r.post('/:id/mensajes', auth, roles('USUARIO', 'CLIENTE'), mensajeLimiter, validateBody(mensajeReporteSchema), async (req, res) => {
+  const m = await responderReporte({ id: req.user.id, rol: req.user.rol }, req.params.id, req.body.texto);
+  if (!m) return res.status(404).json({ error: 'Solicitud no encontrada' });
+  res.status(201).json(m);
 });
 
 export default r;

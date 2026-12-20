@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 // de red en useEffect. Ninguno de los dos es lo que este test verifica (el shell/routing de
 // App), así que se reemplazan por stubs simples.
 vi.mock('./BuscarCercanos.jsx', () => ({ default: () => <div>MockBuscarCercanos</div> }));
-vi.mock('./ClientePanel.jsx', () => ({ default: ({ ticketInicial }) => <div>MockClientePanel{ticketInicial ? `:${ticketInicial}` : ''}</div> }));
+vi.mock('./ClientePanel.jsx', () => ({ default: ({ ticketInicial, tabInicial }) => <div data-tab={tabInicial || ''}>MockClientePanel{ticketInicial ? `:${ticketInicial}` : ''}</div> }));
 vi.mock('./AdminPanel.jsx', () => ({ default: () => <div>MockAdminPanel</div> }));
 vi.mock('./SoportePanel.jsx', () => ({ default: () => <div>MockSoportePanel</div> }));
 // La cámara no existe en jsdom: el lector se reemplaza por un botón que "lee" el texto que el test
@@ -495,7 +495,7 @@ describe('App', () => {
       expect(screen.queryByText('MockBuscarCercanos')).not.toBeInTheDocument();
     });
 
-    test('un dueño con sesión la abre en una página aparte, sin su panel debajo', async () => {
+    test('un dueño con sesión va a la pestaña Soporte de su panel (sus tickets y conversaciones)', async () => {
       conSesion('CLIENTE');
       const user = userEvent.setup();
       render(<App />);
@@ -504,9 +504,8 @@ describe('App', () => {
       await user.click(screen.getByRole('button', { name: /configuración/i }));
       await user.click(await screen.findByRole('button', { name: /reportar un problema/i }));
 
-      expect(await screen.findByRole('heading', { level: 1, name: /reportar un problema/i })).toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: /mis reportes/i })).toBeInTheDocument();
-      expect(screen.queryByText('MockClientePanel')).not.toBeInTheDocument();
+      expect(await screen.findByText('MockClientePanel')).toHaveAttribute('data-tab', 'soporte');
+      expect(screen.queryByRole('heading', { level: 1, name: /reportar un problema/i })).not.toBeInTheDocument();
     });
 
     test('administración no tiene esa página: ?reportar muestra su panel', async () => {

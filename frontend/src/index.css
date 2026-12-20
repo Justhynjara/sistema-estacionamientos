@@ -1201,3 +1201,25 @@ body:has(.acceso)::before{background:#050f1f}
 .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;margin:12px 0}
 .form-grid label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:.9rem;min-width:0}
 .form-grid label input,.form-grid label select{margin:0;font-weight:400}
+
+/* Soporte del dueño: lista de solicitudes (tickets) y conversación con el equipo. */
+.soporte,.soporte-conversacion{display:grid;gap:12px;align-content:start}
+.soporte h3,.soporte h4,.soporte-conversacion h3{margin:0}
+.soporte-lista{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.soporte-item{all:unset;box-sizing:border-box;cursor:pointer;width:100%;display:grid;grid-template-columns:auto 1fr auto;gap:2px 12px;align-items:center;padding:12px 14px;border:1px solid var(--rule);border-radius:14px;background:var(--panel)}
+.soporte-lista .soporte-item{border-radius:14px;font:inherit;color:inherit;text-align:left;box-shadow:none;min-height:0}
+.soporte-item:hover{border-color:var(--ink)}
+.soporte-item:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.soporte-item .asunto{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.soporte-item .small{grid-column:2}
+.soporte-item .badge{grid-row:1/span 2;grid-column:3}
+.soporte-mensajes{list-style:none;margin:0;padding:0;display:grid;gap:10px;max-height:60vh;overflow-y:auto}
+.soporte-mensajes .mensaje{max-width:min(85%,560px);padding:10px 14px;border-radius:14px;display:grid;gap:4px}
+.soporte-mensajes .mensaje p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.soporte-mensajes .mensaje .autor{font-size:.8rem;font-weight:700;letter-spacing:.02em}
+.soporte-mensajes .propio{justify-self:end;background:var(--ink);color:#fff;border-bottom-right-radius:4px}
+.soporte-mensajes .propio .muted{color:rgba(255,255,255,.8)}
+.soporte-mensajes .soporte{justify-self:start;background:var(--panel);border:1px solid var(--rule);border-bottom-left-radius:4px}
+.soporte-mensajes .fin{height:0}
+.soporte-responder{display:grid;gap:6px}
+.soporte-responder .row-form{align-items:center}

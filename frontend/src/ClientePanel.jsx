@@ -18,6 +18,7 @@ import TabsBase from './Tabs.jsx';
 import Capacidad from './Capacidad.jsx';
 import Estadisticas from './Estadisticas.jsx';
 import PagosTab from './PagosTab.jsx';
+import SoporteTab from './SoporteTab.jsx';
 import ArriendosTab from './ArriendosTab.jsx';
 import { fmtFechaCorta } from './utils/fecha.js';
 
@@ -33,7 +34,7 @@ const ESTADO_TICKET = {
   CANCELADO: { texto: 'Cancelado', cls: 'off' }
 };
 
-const TABS = [['estacionamientos', 'Mis estacionamientos', 'building'], ['dashboard', 'Dashboard de tickets', 'chart'], ['arriendos', 'Arriendos mensuales', 'key'], ['pagos', 'Pagos', 'card']];
+const TABS = [['estacionamientos', 'Mis estacionamientos', 'building'], ['dashboard', 'Dashboard de tickets', 'chart'], ['arriendos', 'Arriendos mensuales', 'key'], ['pagos', 'Pagos', 'card'], ['soporte', 'Soporte', 'chat']];
 function Tabs({ tab, setTab }) {
   return <TabsBase tabs={TABS} tab={tab} setTab={setTab} label="Secciones del panel" />;
 }
@@ -778,6 +779,7 @@ export default function ClientePanel({ ticketInicial = null, onTicketConsumido, 
       {tab === 'dashboard' && <DashboardTab parking={parking} />}
       {tab === 'arriendos' && <ArriendosTab parking={parking} onCambio={reloadParking} />}
       {tab === 'pagos' && <PagosTab avisoPago={avisoPago} />}
+      {tab === 'soporte' && <SoporteTab />}
     </div>
   );
 }

@@ -319,6 +319,8 @@ function App(){
  const [mostrarSolicitud,setMostrarSolicitud]=useState(()=>new URLSearchParams(window.location.search).has('postular'));
  const [sesionExpirada,setSesionExpirada]=useState(false);
  const [verConfig,setVerConfig]=useState(false);
+ // Pestaña con que abre el panel del dueño al volver de Configuración (p. ej. «soporte»).
+ const [tabDueno,setTabDueno]=useState(undefined);
  // «Reportar un problema» también es una página propia en la URL (?reportar), igual que postular:
  // el botón "atrás" vuelve a donde estaba la persona y el enlace se puede compartir.
  const [mostrarReporte,setMostrarReporte]=useState(()=>new URLSearchParams(window.location.search).has('reportar'));
@@ -592,7 +594,9 @@ function App(){
 
  // Configuración: página aparte (como «Reportar un problema»), sin el panel debajo.
  if(verConfig){
-   const volver=()=>{ setVerConfig(false); window.scrollTo?.(0,0); };
+   const volver=()=>{ setTabDueno(undefined); setVerConfig(false); window.scrollTo?.(0,0); };
+   // El dueño tiene la pestaña Soporte (tickets con conversación); conductores, la página de reportes.
+   const reportar=user.rol==='CLIENTE' ? ()=>{ setTabDueno('soporte'); setVerConfig(false); window.scrollTo?.(0,0); } : (puedeReportar?abrirReporte:undefined);
    return <div className="vidrio">
      <Header user={user} onSalir={salir} onConfiguracion={volver} saludo/>
      <main className="container" style={{maxWidth:720}}>
@@ -600,7 +604,7 @@ function App(){
          <h1>Configuración</h1>
          <p>Tu cuenta, tu contraseña y la verificación en dos pasos.</p>
        </div>
-       <Configuracion user={user} onCerrar={volver} onReportar={puedeReportar?abrirReporte:undefined}/>
+       <Configuracion user={user} onCerrar={volver} onReportar={reportar}/>
      </main>
      <Footer/>
    </div>;
@@ -618,7 +622,7 @@ function App(){
      {user.rol==='ADMIN'
        ? <AdminPanel user={user}/>
        : user.rol==='CLIENTE'
-       ? <ClientePanel key={lecturaQR} ticketInicial={ticketCodigo} onTicketConsumido={cerrarTicket} tabInicial={pagosDueno?'pagos':undefined} avisoPago={pagosDueno?.aviso}/>
+       ? <ClientePanel key={lecturaQR} ticketInicial={ticketCodigo} onTicketConsumido={cerrarTicket} tabInicial={pagosDueno?'pagos':tabDueno} avisoPago={pagosDueno?.aviso}/>
        : user.rol==='SOPORTE'
        ? <SoportePanel/>
        : <BuscarCercanos reservaCodigoInicial={reservaCodigo} reservaRecienPagada={pago?.estado==='aprobado'}/>}
