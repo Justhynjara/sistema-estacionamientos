@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {api,guardarSesionNativa} from './services/api.js';
 import AdminPanel from './AdminPanel.jsx';
-import SeguridadCuenta from './SeguridadCuenta.jsx';
+import Configuracion from './Configuracion.jsx';
 import ReportarProblema from './ReportarProblema.jsx';
 import { seccionActual, usePresencia } from './utils/presencia.js';
 import ClientePanel from './ClientePanel.jsx';
@@ -37,7 +37,7 @@ function iniciales(nombre=''){
   return nombre.trim().split(/\s+/).slice(0,2).map(p=>p[0]||'').join('').toUpperCase();
 }
 
-function Header({user,onSalir,onAcceso,onPostular,onSeguridad,onReportar,saludo}){
+function Header({user,onSalir,onAcceso,onPostular,onConfiguracion,onReportar,saludo}){
   return <header className="site-header">
     <a className="brand" href="/"><SignE/>Estacionados</a>
     {saludo && user && <span className="saludo"><span className="avatar" aria-hidden="true">{iniciales(user.nombre)}</span>Hola, {user.nombre}</span>}
@@ -45,8 +45,8 @@ function Header({user,onSalir,onAcceso,onPostular,onSeguridad,onReportar,saludo}
       {user
         ? <>
             <span className="role-pill">{NOMBRE_ROL[user.rol]||user.rol}</span>
-            {onReportar && <button type="button" className="secondary small" onClick={onReportar} aria-label="Reportar un problema"><Icon name="flag" size={16}/><span className="opcional">Reportar un problema</span></button>}
-            {onSeguridad && <button type="button" className="secondary small" onClick={onSeguridad} aria-label="Seguridad de la cuenta"><Icon name="shield" size={16}/><span className="opcional">Seguridad</span></button>}
+            {/* Con sesión, lo que no es de uso diario (contraseña, dos pasos, reportes) vive en Configuración. */}
+            {onConfiguracion && <button type="button" className="secondary small" onClick={onConfiguracion} aria-label="Configuración"><Icon name="sliders" size={16}/><span className="opcional">Configuración</span></button>}
             <button type="button" className="secondary small" onClick={onSalir}><Icon name="logout" size={16}/>Salir</button>
           </>
         : <>
@@ -318,13 +318,13 @@ function App(){
  const [pagosDueno,setPagosDueno]=useState(null);
  const [mostrarSolicitud,setMostrarSolicitud]=useState(()=>new URLSearchParams(window.location.search).has('postular'));
  const [sesionExpirada,setSesionExpirada]=useState(false);
- const [verSeguridad,setVerSeguridad]=useState(false);
+ const [verConfig,setVerConfig]=useState(false);
  // «Reportar un problema» también es una página propia en la URL (?reportar), igual que postular:
  // el botón "atrás" vuelve a donde estaba la persona y el enlace se puede compartir.
  const [mostrarReporte,setMostrarReporte]=useState(()=>new URLSearchParams(window.location.search).has('reportar'));
  // La pantalla de seguridad es de la sesión: al salir (o expirar) se cierra, para que la próxima
  // persona que entre en este equipo no la encuentre abierta.
- useEffect(()=>{ if(!user) setVerSeguridad(false); },[user]);
+ useEffect(()=>{ if(!user) setVerConfig(false); },[user]);
  const reservaCfg=useReservaConfig();
  function abrirSolicitud(){
    const url=new URL(window.location.href); url.search='?postular';
@@ -592,14 +592,14 @@ function App(){
 
  // Paneles con sesión: barra flotante con saludo, titular sobre el azul de la marca y tarjetas de vidrio.
  return <div className="vidrio">
-   <Header user={user} onSalir={salir} onSeguridad={()=>setVerSeguridad(v=>!v)} onReportar={puedeReportar?abrirReporte:undefined} saludo/>
+   <Header user={user} onSalir={salir} onConfiguracion={()=>setVerConfig(v=>!v)} saludo/>
    <PagoBanner estado={pago?.estado} monto={pago?.monto} orden={pago?.orden} onClose={()=>setPago(null)}/>
    <main className="container">
      <div className="vidrio-cabeza">
        <h1>{TITULO_PANEL[user.rol]||'Panel'}</h1>
        {BAJADA_PANEL[user.rol] && <p>{BAJADA_PANEL[user.rol]}</p>}
      </div>
-     {verSeguridad && <SeguridadCuenta onCerrar={()=>setVerSeguridad(false)}/>}
+     {verConfig && <Configuracion user={user} onCerrar={()=>setVerConfig(false)} onReportar={puedeReportar?abrirReporte:undefined}/>}
      {user.rol==='ADMIN'
        ? <AdminPanel user={user}/>
        : user.rol==='CLIENTE'

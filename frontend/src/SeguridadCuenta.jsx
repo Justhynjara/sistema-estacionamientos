@@ -11,7 +11,8 @@ const mensajeError = (err, porDefecto) => err?.response?.data?.error || porDefec
 // Verificación en dos pasos de la propia cuenta: activarla (QR + código + códigos de respaldo) o
 // desactivarla (contraseña + código). Disponible para todos los roles con sesión. Debajo, el cambio
 // de contraseña, que pide además un código cuando la verificación está activa.
-export default function SeguridadCuenta({ onCerrar }) {
+// embebido: va dentro de Configuración, sin tarjeta ni botón Cerrar propios.
+export default function SeguridadCuenta({ onCerrar, embebido = false }) {
   const [estado, setEstado] = useState('cargando'); // cargando | inactiva | configurando | respaldo | activa | desactivando
   const [config, setConfig] = useState(null);
   const [codigo, setCodigo] = useState('');
@@ -62,11 +63,13 @@ export default function SeguridadCuenta({ onCerrar }) {
   }
 
   return (
-    <section className="card seguridad-cuenta" aria-labelledby="seguridad-titulo">
-      <div className="card-head">
-        <h3 id="seguridad-titulo"><Icon name="shield" /> Seguridad de tu cuenta</h3>
-        {onCerrar && <button type="button" className="secondary small" onClick={onCerrar}>Cerrar</button>}
-      </div>
+    <section className={embebido ? 'config-seccion seguridad-cuenta' : 'card seguridad-cuenta'} aria-labelledby="seguridad-titulo">
+      {embebido
+        ? <h4 id="seguridad-titulo">Verificación en dos pasos</h4>
+        : <div className="card-head">
+            <h3 id="seguridad-titulo"><Icon name="shield" /> Seguridad de tu cuenta</h3>
+            {onCerrar && <button type="button" className="secondary small" onClick={onCerrar}>Cerrar</button>}
+          </div>}
       {error && <p className="badge off" role="alert">{error}</p>}
 
       {estado === 'cargando' && <p className="muted" role="status">Cargando…</p>}

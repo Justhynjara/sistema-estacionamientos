@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // BuscarCercanos monta un mapa Leaflet real, que no funciona bien en jsdom (mediciones de DOM
@@ -122,19 +122,29 @@ describe('App', () => {
     });
   });
 
-  test('con sesión, "Seguridad" abre la configuración de la cuenta', async () => {
+  test('con sesión, la barra solo muestra Configuración y Salir; Configuración reúne cuenta, contraseña, dos pasos y reportes', async () => {
     api.get.mockImplementation(url => (url === '/auth/me'
       ? Promise.resolve({ data: { id: '1', nombre: 'Cliente Demo', email: 'c@x.cl', rol: 'CLIENTE', mfaActivo: false } })
       : Promise.resolve({ data: [] })));
     const user = userEvent.setup();
     render(<App />);
     await screen.findByText('MockClientePanel');
-    await user.click(screen.getByRole('button', { name: /seguridad de la cuenta/i }));
-    expect(await screen.findByRole('heading', { name: /seguridad de tu cuenta/i })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /activar verificación en dos pasos/i })).toBeInTheDocument();
+    const barra = screen.getByRole('banner');
+    expect(within(barra).queryByRole('button', { name: /seguridad/i })).not.toBeInTheDocument();
+    expect(within(barra).queryByRole('button', { name: /reportar un problema/i })).not.toBeInTheDocument();
+
+    await user.click(within(barra).getByRole('button', { name: /configuración/i }));
+    const panel = await screen.findByRole('region', { name: /configuración/i });
+    expect(within(panel).getByText('c@x.cl')).toBeInTheDocument();
+    expect(within(panel).getByRole('heading', { name: /cambiar contraseña/i })).toBeInTheDocument();
+    expect(await within(panel).findByRole('button', { name: /activar verificación en dos pasos/i })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: /reportar un problema/i })).toBeInTheDocument();
+
+    await user.click(within(panel).getByRole('button', { name: /^cerrar$/i }));
+    expect(screen.queryByRole('region', { name: /configuración/i })).not.toBeInTheDocument();
   });
 
-  test('al salir, la pantalla de Seguridad se cierra y no reaparece en la siguiente sesión', async () => {
+  test('al salir, Configuración se cierra y no reaparece en la siguiente sesión', async () => {
     const cliente = { id: '1', nombre: 'Cliente Demo', email: 'c@x.cl', rol: 'CLIENTE', mfaActivo: false };
     api.get.mockImplementation(url => (url === '/auth/me' ? Promise.resolve({ data: cliente }) : Promise.resolve({ data: [] })));
     api.post.mockImplementation(url => (url === '/auth/login'
@@ -143,16 +153,16 @@ describe('App', () => {
     const user = userEvent.setup();
     render(<App />);
     await screen.findByText('MockClientePanel');
-    await user.click(screen.getByRole('button', { name: /seguridad de la cuenta/i }));
-    expect(await screen.findByRole('heading', { name: /seguridad de tu cuenta/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /configuración/i }));
+    expect(await screen.findByRole('region', { name: /configuración/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /salir/i }));
+    await user.click(screen.getByRole('button', { name: /^salir$/i }));
     await user.click(await screen.findByRole('button', { name: /acceso dueños/i }));
     await user.type(screen.getByLabelText('Email'), 'c@x.cl');
     await user.type(screen.getByLabelText('Contraseña'), 'password');
     await user.click(screen.getByRole('button', { name: /iniciar sesión/i }));
     expect(await screen.findByText('MockClientePanel')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /seguridad de tu cuenta/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /configuración/i })).not.toBeInTheDocument();
   });
 
   test('la web informa su sección para el contador de conectados', async () => {
@@ -487,7 +497,8 @@ describe('App', () => {
       render(<App />);
       await screen.findByText('MockClientePanel');
 
-      await user.click(screen.getByRole('button', { name: /reportar un problema/i }));
+      await user.click(screen.getByRole('button', { name: /configuración/i }));
+      await user.click(await screen.findByRole('button', { name: /reportar un problema/i }));
 
       expect(await screen.findByRole('heading', { level: 1, name: /reportar un problema/i })).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: /mis reportes/i })).toBeInTheDocument();

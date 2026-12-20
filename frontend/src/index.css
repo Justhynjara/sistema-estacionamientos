@@ -1107,6 +1107,14 @@ body:has(.cookie-notice){padding-bottom:var(--aviso-cookies, 0px)}
 .seguridad-cuenta .qr{justify-self:start}
 .cambiar-clave{display:grid;gap:6px;margin-top:8px;padding-top:16px;border-top:1px solid var(--rule-soft)}
 .cambiar-clave h4{margin:0 0 4px}
+/* Configuración: una tarjeta con secciones separadas por una línea (cuenta, dos pasos, contraseña, reportes). */
+.configuracion{display:grid;gap:4px;max-width:640px}
+.config-seccion{display:grid;gap:10px;padding-top:16px;margin-top:8px;border-top:1px solid var(--rule-soft)}
+.config-seccion h4{margin:0}
+.config-seccion > button{justify-self:start}
+.config-datos{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0}
+.config-datos dt{color:var(--muted)}
+.config-datos dd{margin:0;overflow-wrap:anywhere}
 .reportar-problema{display:grid;gap:12px}
 .reportar-form{display:grid;gap:6px;max-width:40rem}
 .reportar-form button[type=submit]{justify-self:start;margin-top:6px}
