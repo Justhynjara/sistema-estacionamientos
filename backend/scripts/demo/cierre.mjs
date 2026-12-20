@@ -1,13 +1,14 @@
 // Cierre del día de la demo (20:00, hora de Chile): cobra a los autos que siguen dentro, para que no
 // pasen la noche acumulando tiempo, y manda por correo, solo al destinatario configurado, lo generado
-// hoy por cada estacionamiento y el estado de las pruebas del día. El reporte no se publica: el
+// hoy por cada estacionamiento y el estado de las pruebas del día. Si faltan los secretos del correo,
+// igual cobra y solo omite el correo. El reporte no se publica: el
 // repositorio y sus logs son públicos, así que aquí solo se registra si el correo salió.
 //   DEMO_SEMILLA=... SMTP_HOST=... SMTP_PORT=... SMTP_USER=... SMTP_PASS=... SMTP_FROM=... \
 //   REPORTE_PARA=... node scripts/demo/cierre.mjs pruebas.tsv
 // Solo corre contra la API demo; nunca contra producción.
 import { readFileSync } from 'node:fs';
 import nodemailer from 'nodemailer';
-import { credencialesDuenos, metodoDePago, filaCierre, htmlCierre } from './lib.mjs';
+import { credencialesDuenos, metodoDePago, filaCierre, htmlCierre, planCierre } from './lib.mjs';
 
 const API = 'https://estacionamientos-api-demo.onrender.com';
 let errores = 0, cerrados = 0;
@@ -23,8 +24,8 @@ async function http(metodo, ruta, { token, body } = {}) {
   return data;
 }
 
-const faltan = ['DEMO_SEMILLA', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'REPORTE_PARA'].filter(k => !process.env[k]);
-if (faltan.length) { console.error(`Faltan secretos: ${faltan.join(', ')}.`); process.exit(1); }
+const plan = planCierre(process.env);
+if (plan.error) { console.error(plan.error); process.exit(1); }
 const filas = [];
 for (const c of credencialesDuenos(process.env.DEMO_SEMILLA)) {
   let token;
@@ -46,14 +47,21 @@ try {
   pruebas = readFileSync(process.argv[2] || 'pruebas.tsv', 'utf8').trim().split('\n').filter(Boolean)
     .map(l => { const [proceso, corridas, correctas, fallas] = l.split('\t'); return { proceso, corridas, correctas, fallas }; });
 } catch { console.warn('Sin resumen de pruebas.'); }
-const puerto = Number(process.env.SMTP_PORT || 587);
-const transporte = nodemailer.createTransport({
-  host: process.env.SMTP_HOST, port: puerto, secure: puerto === 465, requireTLS: puerto !== 465,
-  auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-});
-await transporte.sendMail({
-  from: process.env.SMTP_FROM || process.env.SMTP_USER, to: process.env.REPORTE_PARA,
-  subject: `Cierre demo ${fecha}`, html: htmlCierre(filas, pruebas, { fecha, cerrados, errores })
-});
-console.log(`Reporte enviado: ${filas.length} estacionamientos, ${cerrados} autos cobrados al cierre, ${errores} errores.`);
+const resumen = `${filas.length} estacionamientos, ${cerrados} autos cobrados al cierre, ${errores} errores`;
+if (plan.enviarCorreo) {
+  const puerto = Number(process.env.SMTP_PORT || 587);
+  const transporte = nodemailer.createTransport({
+    host: process.env.SMTP_HOST, port: puerto, secure: puerto === 465, requireTLS: puerto !== 465,
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+  });
+  await transporte.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER, to: process.env.REPORTE_PARA,
+    subject: `Cierre demo ${fecha}`, html: htmlCierre(filas, pruebas, { fecha, cerrados, errores })
+  });
+  console.log(`Reporte enviado: ${resumen}.`);
+} else {
+  // Solo los conteos: el detalle por estacionamiento va únicamente por correo (los logs son públicos).
+  console.log(`::warning::Correo no configurado (faltan ${plan.faltanCorreo.join(', ')}); el reporte no se envió.`);
+  console.log(`Cierre hecho: ${resumen}.`);
+}
 if (!filas.length) process.exit(1);

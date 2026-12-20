@@ -106,3 +106,22 @@ describe('destino del turno (demo o presentación en producción)', async () => 
     assert.throws(() => destinoTurno({}), /DEMO_SEMILLA/);
   });
 });
+
+import { planCierre } from '../../scripts/demo/lib.mjs';
+
+describe('cierre de la demo sin secretos de correo', () => {
+  const correo = { SMTP_HOST: 'smtp.x', SMTP_USER: 'u', SMTP_PASS: 'p', REPORTE_PARA: 'r@x' };
+
+  test('sin DEMO_SEMILLA no puede cobrar: es un error', () => {
+    assert.deepEqual(planCierre(correo), { error: 'Falta el secreto DEMO_SEMILLA.' });
+  });
+
+  test('con la semilla y el correo completo, cobra y envía el reporte', () => {
+    assert.deepEqual(planCierre({ DEMO_SEMILLA: 's', ...correo }), { enviarCorreo: true, faltanCorreo: [] });
+  });
+
+  test('si faltan secretos del correo, igual cobra y solo omite el correo', () => {
+    assert.deepEqual(planCierre({ DEMO_SEMILLA: 's', SMTP_HOST: 'smtp.x' }),
+      { enviarCorreo: false, faltanCorreo: ['SMTP_USER', 'SMTP_PASS', 'REPORTE_PARA'] });
+  });
+});
