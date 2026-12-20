@@ -1223,3 +1223,22 @@ body:has(.acceso)::before{background:#050f1f}
 .soporte-mensajes .fin{height:0}
 .soporte-responder{display:grid;gap:6px}
 .soporte-responder .row-form{align-items:center}
+
+/* ---------- Teléfonos: aviso de cookies compacto, botones flotantes y áreas táctiles ---------- */
+@media (max-width:640px){
+  /* Aviso en una fila: texto a la izquierda, "Entendido" a la derecha. Ocupa la mitad de alto. */
+  .cookie-notice,.vidrio .cookie-notice{flex-direction:row;flex-wrap:nowrap;align-items:center;gap:10px;padding:10px 12px 10px 14px;left:10px;right:10px}
+  .cookie-notice p{min-width:0;flex:1 1 auto;font-size:.78rem;line-height:1.35}
+  .cookie-notice button{flex:none;min-height:44px;padding:0 14px}
+  /* Mientras el aviso está abierto, los botones flotantes no se montan a media pantalla sobre el
+     contenido: aparecen al tocar "Entendido". */
+  body:has(.cookie-notice) .escanear-fab,body:has(.cookie-notice) .chatbot-toggle{display:none}
+}
+@media (pointer:coarse){
+  /* Áreas táctiles de al menos 44 px (WCAG 2.5.8 pide 24 px; 44 px es lo cómodo para el dedo). */
+  .site-header .brand{min-height:44px}
+  .site-header button.small{min-height:44px;padding-block:0}
+  .leaflet-touch .leaflet-bar a{width:44px;height:44px;line-height:44px;font-size:22px}
+  .site-footer nav{gap:0 20px}
+  .site-footer nav a{display:inline-flex;align-items:center;min-height:44px}
+}
