@@ -4,6 +4,7 @@ name: "Cierre diario del ambiente demo"
 # cobra a los autos que siguen dentro, calcula lo generado hoy por cada estacionamiento y el estado
 # de las pruebas del día, y lo manda por correo al destinatario guardado en el secreto REPORTE_PARA.
 # El reporte no se publica (ni issue ni resumen ni log): el repositorio y sus logs son públicos.
+# Si faltan los secretos del correo, igual cobra a los que quedan y deja un aviso (solo conteos).
 # Termina el 25-12-2026 igual que el tráfico de demo. Solo usa la API demo.
 
 on:

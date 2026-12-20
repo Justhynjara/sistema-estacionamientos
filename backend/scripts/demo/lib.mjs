@@ -279,3 +279,13 @@ export function destinoTurno(env) {
   if (!env.DEMO_SEMILLA) throw new Error('Falta DEMO_SEMILLA.');
   return { modo: 'demo', api: API_DEMO };
 }
+
+// Qué puede hacer el cierre de la demo con los secretos disponibles. Sin DEMO_SEMILLA no puede entrar
+// a las cuentas y es un error; sin los secretos del correo igual cobra a los que quedan y solo omite el
+// reporte por correo (que el correo no esté configurado no debe dejar autos acumulando tiempo).
+export const SECRETOS_CORREO_CIERRE = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'REPORTE_PARA'];
+export function planCierre(env) {
+  if (!env.DEMO_SEMILLA) return { error: 'Falta el secreto DEMO_SEMILLA.' };
+  const faltanCorreo = SECRETOS_CORREO_CIERRE.filter(k => !env[k]);
+  return { enviarCorreo: faltanCorreo.length === 0, faltanCorreo };
+}
