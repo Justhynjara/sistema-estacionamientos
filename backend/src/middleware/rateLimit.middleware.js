@@ -99,3 +99,19 @@ export const reservaPublicaLimiter = rateLimit({
   keyGenerator: realIp,
   message: { error: 'Demasiadas consultas. Intenta nuevamente en unos minutos.' }
 });
+
+// Cambio voluntario de contraseña: 3 intentos fallidos (contraseña actual o código de dos pasos
+// incorrectos) por cuenta bloquean el cambio 15 minutos. Va por cuenta y no por IP, porque quien lo
+// intenta ya tiene una sesión abierta (por ejemplo, un equipo ajeno que quedó con la sesión
+// iniciada). Solo cuentan los fallos de credencial que marca el controlador: un error de formato
+// (nueva muy corta, igual a la actual) no gasta intentos.
+export const cambioClaveLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: req => `usuario:${req.user.id}`,
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (req, res) => !res.locals.intentoFallido,
+  message: { error: 'Demasiados intentos fallidos. Podrás volver a intentar cambiar la contraseña en 15 minutos.' }
+});
