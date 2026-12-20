@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 import { api } from './services/api.js';
 import QRCodeCanvas from './QRCode.jsx';
 import Icon from './Icon.jsx';
+import CambiarClave from './CambiarClave.jsx';
 
 // La clave manual se muestra en grupos de 4 (como GitHub), más fácil de copiar a mano.
 const agrupar = s => (s || '').match(/.{1,4}/g)?.join(' ') || '';
 const mensajeError = (err, porDefecto) => err?.response?.data?.error || porDefecto;
 
 // Verificación en dos pasos de la propia cuenta: activarla (QR + código + códigos de respaldo) o
-// desactivarla (contraseña + código). Disponible para todos los roles con sesión.
+// desactivarla (contraseña + código). Disponible para todos los roles con sesión. Debajo, el cambio
+// de contraseña, que pide además un código cuando la verificación está activa.
 export default function SeguridadCuenta({ onCerrar }) {
   const [estado, setEstado] = useState('cargando'); // cargando | inactiva | configurando | respaldo | activa | desactivando
   const [config, setConfig] = useState(null);
@@ -131,6 +133,8 @@ export default function SeguridadCuenta({ onCerrar }) {
           </div>
         </form>
       )}
+
+      {estado !== 'cargando' && <CambiarClave mfaActivo={['activa', 'desactivando', 'respaldo'].includes(estado)} />}
     </section>
   );
 }

@@ -180,16 +180,25 @@ export async function resetPassword(req,res){
 // obligatorio al primer ingreso, pero sirve igual para un cambio voluntario. La política de
 // longitud (mínimo 8) la valida el schema zod antes de llegar aquí.
 export async function changePassword(req,res){
-  const {passwordActual,passwordNueva}=req.body;
-  const r=await pool.query('SELECT password_hash FROM usuarios WHERE id=$1 AND activo=true',[req.user.id]);
+  const {passwordActual,passwordNueva,codigo}=req.body;
+  const r=await pool.query('SELECT * FROM usuarios WHERE id=$1 AND activo=true',[req.user.id]);
   if(!r.rowCount) return res.status(401).json({error:'Sesión inválida'});
+  const usuario=r.rows[0];
 
-  const actualOk=await bcrypt.compare(passwordActual, r.rows[0].password_hash);
+  const actualOk=await bcrypt.compare(passwordActual, usuario.password_hash);
   if(!actualOk) return res.status(400).json({error:'La contraseña actual no es correcta'});
 
   // La nueva no puede ser la misma que la vigente: cambiarla por sí misma no cumple el objetivo.
-  if(await bcrypt.compare(passwordNueva, r.rows[0].password_hash))
+  if(await bcrypt.compare(passwordNueva, usuario.password_hash))
     return res.status(400).json({error:'La nueva contraseña debe ser distinta de la actual'});
+
+  // Con la verificación en dos pasos activa, saber la contraseña no basta para cambiarla: también
+  // se pide un código de la app (o de respaldo). Protege la cuenta si alguien usa una sesión
+  // abierta en un equipo ajeno. Se revisa después de la clave para no gastar códigos en vano.
+  if(usuario.mfa_activo){
+    if(!codigo) return res.status(400).json({error:'Ingresa el código de tu app de verificación.',code:'MFA_REQUIRED'});
+    if(!(await consumirCodigo(usuario,codigo)).ok) return res.status(400).json({error:'El código no es correcto'});
+  }
 
   const hash=await bcrypt.hash(passwordNueva,10);
   // password_cambiada_en cierra las demás sesiones (otro dispositivo, o una sesión robada). Esta
@@ -199,6 +208,7 @@ export async function changePassword(req,res){
      WHERE id=$2 RETURNING id,email,rol,password_cambiada_en`,
     [hash,req.user.id]
   );
+  await registrarAuditoria(req.user.id,'usuario.cambiar_password','usuario',req.user.id,{email:usuario.email,conMfa:!!usuario.mfa_activo});
   const token=firmarSesion(u.rows[0]);
   setSessionCookie(res,token);
   res.json({mensaje:'Contraseña actualizada correctamente',token});

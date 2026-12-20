@@ -1105,6 +1105,8 @@ body:has(.cookie-notice){padding-bottom:var(--aviso-cookies, 0px)}
    en monoespaciada y agrupados, como en GitHub: se copian a mano sin confundir caracteres. */
 .seguridad-cuenta{display:grid;gap:12px}
 .seguridad-cuenta .qr{justify-self:start}
+.cambiar-clave{display:grid;gap:6px;margin-top:8px;padding-top:16px;border-top:1px solid var(--rule-soft)}
+.cambiar-clave h4{margin:0 0 4px}
 .reportar-problema{display:grid;gap:12px}
 .reportar-form{display:grid;gap:6px;max-width:40rem}
 .reportar-form button[type=submit]{justify-self:start;margin-top:6px}

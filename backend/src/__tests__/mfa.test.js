@@ -127,7 +127,7 @@ describe('verificación en dos pasos (TOTP)', () => {
   test('desactivar exige la contraseña y un código; después el login vuelve a ser solo con contraseña', async () => {
     const u = await crearUsuario();
     const { secreto } = await activar(u);
-    const sinClave = await request(app).post('/api/auth/mfa/desactivar').set(bearer(u.token)).send({ password: 'otra', codigo: codigo(secreto, -1) });
+    const sinClave = await request(app).post('/api/auth/mfa/desactivar').set(bearer(u.token)).send({ password: 'otra', codigo: codigo(secreto, 1) });
     assert.equal(sinClave.status, 400);
     const ok = await request(app).post('/api/auth/mfa/desactivar').set(bearer(u.token)).send({ password: CLAVE, codigo: codigo(secreto, 1) });
     assert.equal(ok.status, 200);
@@ -137,6 +137,37 @@ describe('verificación en dos pasos (TOTP)', () => {
     const restos = await pool.query('SELECT mfa_secreto, (SELECT count(*) FROM mfa_codigos_respaldo WHERE usuario_id=$1)::int AS n FROM usuarios WHERE id=$1', [u.id]);
     assert.equal(restos.rows[0].mfa_secreto, null);
     assert.equal(restos.rows[0].n, 0);
+  });
+
+  test('con la verificación activa, cambiar la contraseña exige también un código de la app', async () => {
+    const u = await crearUsuario();
+    const { secreto } = await activar(u);
+    // Sesión ya abierta (por ejemplo, un teléfono olvidado desbloqueado): saber la clave no basta.
+    const cambiar = body => request(app).post('/api/auth/change-password').set(bearer(u.token)).send(body);
+
+    const sinCodigo = await cambiar({ passwordActual: CLAVE, passwordNueva: 'nuevaClave123' });
+    assert.equal(sinCodigo.status, 400);
+    assert.equal(sinCodigo.body.code, 'MFA_REQUIRED');
+    const malCodigo = await cambiar({ passwordActual: CLAVE, passwordNueva: 'nuevaClave123', codigo: '000000' });
+    assert.equal(malCodigo.status, 400);
+    // La contraseña no cambió con ninguno de los dos intentos.
+    const fila = await pool.query('SELECT password_hash FROM usuarios WHERE id=$1', [u.id]);
+    assert.ok(await bcrypt.compare(CLAVE, fila.rows[0].password_hash));
+
+    const ok = await cambiar({ passwordActual: CLAVE, passwordNueva: 'nuevaClave123', codigo: codigo(secreto, 1) });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    const nueva = await pool.query('SELECT password_hash FROM usuarios WHERE id=$1', [u.id]);
+    assert.ok(await bcrypt.compare('nuevaClave123', nueva.rows[0].password_hash));
+    const audit = await pool.query(`SELECT 1 FROM audit_log WHERE usuario_id=$1 AND accion='usuario.cambiar_password'`, [u.id]);
+    assert.equal(audit.rowCount, 1);
+  });
+
+  test('sin la verificación activa, cambiar la contraseña pide solo la actual y queda auditado', async () => {
+    const u = await crearUsuario();
+    const ok = await request(app).post('/api/auth/change-password').set(bearer(u.token)).send({ passwordActual: CLAVE, passwordNueva: 'otraClave456' });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    const audit = await pool.query(`SELECT 1 FROM audit_log WHERE usuario_id=$1 AND accion='usuario.cambiar_password'`, [u.id]);
+    assert.equal(audit.rowCount, 1);
   });
 
   test('no se puede configurar de nuevo si ya está activa', async () => {
