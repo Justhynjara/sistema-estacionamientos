@@ -85,3 +85,24 @@ describe('correo del cierre de la demo', () => {
     assert.match(html, /19-12-2026/);
   });
 });
+
+describe('destino del turno (demo o presentación en producción)', async () => {
+  const { destinoTurno, API_DEMO, API_PRODUCCION } = await import('../../scripts/demo/lib.mjs');
+
+  test('sin cuenta de presentación, el turno corre en la demo con las cuentas derivadas de la semilla', () => {
+    assert.deepEqual(destinoTurno({ DEMO_SEMILLA: 'x'.repeat(20) }), { modo: 'demo', api: API_DEMO });
+  });
+
+  test('con correo y clave de presentación, corre en producción con esa única cuenta', () => {
+    const d = destinoTurno({ TRAFICO_EMAIL: 'manuel@ejemplo.cl', TRAFICO_PASSWORD: 'secreta-larga' });
+    assert.equal(d.modo, 'presentacion');
+    assert.equal(d.api, API_PRODUCCION);
+    assert.deepEqual(d.cuentas, [{ email: 'manuel@ejemplo.cl', password: 'secreta-larga' }]);
+  });
+
+  test('si falta el correo o la clave de presentación, o la semilla en la demo, se detiene con un error claro', () => {
+    assert.throws(() => destinoTurno({ TRAFICO_EMAIL: 'manuel@ejemplo.cl' }), /TRAFICO_PASSWORD/);
+    assert.throws(() => destinoTurno({ TRAFICO_PASSWORD: 'x' }), /TRAFICO_EMAIL/);
+    assert.throws(() => destinoTurno({}), /DEMO_SEMILLA/);
+  });
+});

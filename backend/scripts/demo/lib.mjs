@@ -263,3 +263,19 @@ export function htmlCierre(filas, pruebas, { fecha, cerrados, errores }) {
   return `<div style="font-family:Arial,sans-serif"><h2>Cierre de la demo — ${esc(fecha)}</h2><h3>Lo generado por cada estacionamiento</h3>${ventas}
 <p>Al cierre salieron ${cerrados} autos que seguían dentro. Errores del cierre: ${errores}.</p><h3>Pruebas del día</h3>${tests}</div>`;
 }
+
+// Destino del turno de tráfico. Por defecto, la demo con sus dueños de ejemplo. Con TRAFICO_EMAIL y
+// TRAFICO_PASSWORD (secretos de GitHub, nunca en el código) corre en producción con esa única cuenta
+// de dueño, para mostrar historial en la presentación; solo toca los estacionamientos de esa cuenta.
+export const API_DEMO = 'https://estacionamientos-api-demo.onrender.com';
+export const API_PRODUCCION = 'https://estacionamientos-api.onrender.com';
+export function destinoTurno(env) {
+  const { TRAFICO_EMAIL: email, TRAFICO_PASSWORD: password } = env;
+  if (email || password) {
+    if (!email) throw new Error('Falta TRAFICO_EMAIL.');
+    if (!password) throw new Error('Falta TRAFICO_PASSWORD.');
+    return { modo: 'presentacion', api: API_PRODUCCION, cuentas: [{ email, password }] };
+  }
+  if (!env.DEMO_SEMILLA) throw new Error('Falta DEMO_SEMILLA.');
+  return { modo: 'demo', api: API_DEMO };
+}
