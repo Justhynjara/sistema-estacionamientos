@@ -84,9 +84,9 @@ export default function PagosTab({ avisoPago }) {
           <p className="muted small">Es un cálculo en vivo. El monto final se fija al cerrar el mes y te llega por correo.</p>
         </div>
       )}
-      {datos && datos.liquidaciones.length === 0 && <p className="muted">Todavía no tienes liquidaciones. La primera se genera al cerrar el mes.</p>}
+      {datos && datos.liquidaciones.length === 0 && <div className="card"><p className="muted">Todavía no tienes liquidaciones. La primera se genera al cerrar el mes.</p></div>}
       {datos?.liquidaciones.map(l => <Liquidacion key={l.id} l={l} onPagar={pagar} pagando={pagando === l.id} />)}
-      {!datos && !error && <p className="muted">Cargando…</p>}
+      {!datos && !error && <div className="card"><p className="muted">Cargando…</p></div>}
     </section>
   );
 }
