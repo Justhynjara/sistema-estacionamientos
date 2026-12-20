@@ -35,12 +35,17 @@ jobs:
       DEMO_SEMILLA: ${{ secrets.DEMO_SEMILLA }}
       MINUTOS: ${{ inputs.minutos || 55 }}
     steps:
-      - name: Fecha de término (25-12-2026)
+      - name: Fecha de término (25-12-2026) y horario de atención
         id: fecha
         run: |
           HOY=$(TZ=America/Santiago date +%F)
+          HORA=$(TZ=America/Santiago date +%-H)
           if [[ "${{ github.event_name }}" == "schedule" && "$HOY" > "2026-12-25" ]]; then
             echo "Hoy es $HOY: el tráfico automático terminó el 25-12-2026."
+            echo "seguir=no" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "schedule" && ( $HORA -lt 8 || $HORA -gt 19 ) ]]; then
+            # GitHub a veces dispara con horas de atraso; fuera del horario de atención no se genera tráfico.
+            echo "Son las $HORA h en Chile: fuera del horario (08:00–20:00), no se genera tráfico."
             echo "seguir=no" >> "$GITHUB_OUTPUT"
           else
             echo "seguir=si" >> "$GITHUB_OUTPUT"
