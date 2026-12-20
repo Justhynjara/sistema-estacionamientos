@@ -50,11 +50,11 @@ jobs:
       - name: Despertar la API demo
         if: steps.fecha.outputs.seguir == 'si'
         run: |
-          for i in $(seq 1 36); do
+          for i in $(seq 1 96); do  # hasta 8 min: el plan gratuito de Render a veces tarda en despertar
             if curl -fsS --max-time 10 https://estacionamientos-api-demo.onrender.com/health > /dev/null; then exit 0; fi
             sleep 5
           done
-          echo "::error::La API demo no respondió en 3 minutos"; exit 1
+          echo "::error::La API demo no respondió en 8 minutos"; exit 1
       - name: Estado de las pruebas del día
         if: steps.fecha.outputs.seguir == 'si'
         run: |
