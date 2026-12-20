@@ -163,7 +163,7 @@ export default function ArriendosTab({ parking = [], onCambio }) {
         <>
           <p className="badge info">{activos.length} {activos.length === 1 ? 'arriendo activo' : 'arriendos activos'}{porVencer > 0 && <> · {porVencer} por vencer o vencido{porVencer === 1 ? '' : 's'}</>}</p>
           {arriendos.length === 0 ? (
-            <p className="muted">Aún no tienes arriendos mensuales.</p>
+            <div className="card"><p className="muted">Aún no tienes arriendos mensuales.</p></div>
           ) : (
             <div className="table-wrap">
               <table className="table">
