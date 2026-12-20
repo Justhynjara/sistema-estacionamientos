@@ -186,7 +186,8 @@ export async function changePassword(req,res){
   const usuario=r.rows[0];
 
   const actualOk=await bcrypt.compare(passwordActual, usuario.password_hash);
-  if(!actualOk) return res.status(400).json({error:'La contraseña actual no es correcta'});
+  // intentoFallido: lo cuenta cambioClaveLimiter (3 fallos por cuenta bloquean 15 minutos).
+  if(!actualOk){ res.locals.intentoFallido=true; return res.status(400).json({error:'La contraseña actual no es correcta'}); }
 
   // La nueva no puede ser la misma que la vigente: cambiarla por sí misma no cumple el objetivo.
   if(await bcrypt.compare(passwordNueva, usuario.password_hash))
@@ -197,7 +198,7 @@ export async function changePassword(req,res){
   // abierta en un equipo ajeno. Se revisa después de la clave para no gastar códigos en vano.
   if(usuario.mfa_activo){
     if(!codigo) return res.status(400).json({error:'Ingresa el código de tu app de verificación.',code:'MFA_REQUIRED'});
-    if(!(await consumirCodigo(usuario,codigo)).ok) return res.status(400).json({error:'El código no es correcto'});
+    if(!(await consumirCodigo(usuario,codigo)).ok){ res.locals.intentoFallido=true; return res.status(400).json({error:'El código no es correcto'}); }
   }
 
   const hash=await bcrypt.hash(passwordNueva,10);
