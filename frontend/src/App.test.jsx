@@ -134,14 +134,18 @@ describe('App', () => {
     expect(within(barra).queryByRole('button', { name: /reportar un problema/i })).not.toBeInTheDocument();
 
     await user.click(within(barra).getByRole('button', { name: /configuración/i }));
+    // Es una página aparte: el panel del dueño no queda debajo.
+    expect(await screen.findByRole('heading', { level: 1, name: /configuración/i })).toBeInTheDocument();
+    expect(screen.queryByText('MockClientePanel')).not.toBeInTheDocument();
     const panel = await screen.findByRole('region', { name: /configuración/i });
     expect(within(panel).getByText('c@x.cl')).toBeInTheDocument();
     expect(within(panel).getByRole('heading', { name: /cambiar contraseña/i })).toBeInTheDocument();
     expect(await within(panel).findByRole('button', { name: /activar verificación en dos pasos/i })).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: /reportar un problema/i })).toBeInTheDocument();
 
-    await user.click(within(panel).getByRole('button', { name: /^cerrar$/i }));
+    await user.click(screen.getByRole('button', { name: /volver al panel/i }));
     expect(screen.queryByRole('region', { name: /configuración/i })).not.toBeInTheDocument();
+    expect(await screen.findByText('MockClientePanel')).toBeInTheDocument();
   });
 
   test('al salir, Configuración se cierra y no reaparece en la siguiente sesión', async () => {

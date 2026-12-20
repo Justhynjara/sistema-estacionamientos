@@ -590,16 +590,31 @@ function App(){
    </div>;
  }
 
+ // Configuración: página aparte (como «Reportar un problema»), sin el panel debajo.
+ if(verConfig){
+   const volver=()=>{ setVerConfig(false); window.scrollTo?.(0,0); };
+   return <div className="vidrio">
+     <Header user={user} onSalir={salir} onConfiguracion={volver} saludo/>
+     <main className="container" style={{maxWidth:720}}>
+       <div className="vidrio-cabeza">
+         <h1>Configuración</h1>
+         <p>Tu cuenta, tu contraseña y la verificación en dos pasos.</p>
+       </div>
+       <Configuracion user={user} onCerrar={volver} onReportar={puedeReportar?abrirReporte:undefined}/>
+     </main>
+     <Footer/>
+   </div>;
+ }
+
  // Paneles con sesión: barra flotante con saludo, titular sobre el azul de la marca y tarjetas de vidrio.
  return <div className="vidrio">
-   <Header user={user} onSalir={salir} onConfiguracion={()=>setVerConfig(v=>!v)} saludo/>
+   <Header user={user} onSalir={salir} onConfiguracion={()=>{ setVerConfig(true); window.scrollTo?.(0,0); }} saludo/>
    <PagoBanner estado={pago?.estado} monto={pago?.monto} orden={pago?.orden} onClose={()=>setPago(null)}/>
    <main className="container">
      <div className="vidrio-cabeza">
        <h1>{TITULO_PANEL[user.rol]||'Panel'}</h1>
        {BAJADA_PANEL[user.rol] && <p>{BAJADA_PANEL[user.rol]}</p>}
      </div>
-     {verConfig && <Configuracion user={user} onCerrar={()=>setVerConfig(false)} onReportar={puedeReportar?abrirReporte:undefined}/>}
      {user.rol==='ADMIN'
        ? <AdminPanel user={user}/>
        : user.rol==='CLIENTE'
