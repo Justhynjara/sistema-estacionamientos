@@ -5,7 +5,7 @@ import { sendMail } from '../utils/mailer.js';
 import { escapeHtml } from '../utils/html.js';
 import { ErrorNegocio } from '../utils/errores.js';
 import { registrarAuditoria } from './audit.service.js';
-import { construirIssue, clienteJira, CATEGORIAS } from './jira.service.js';
+import { construirIssue, clienteJira, CATEGORIAS, cuerpoComentarioWeb, esRespuestaDeSoporte } from './jira.service.js';
 
 // Reportes de problemas de conductores y dueños. Se guardan primero (nunca se pierden) y se envían a
 // Jira en el momento o, si Jira falla o aún no está configurado, en el reintento periódico.
@@ -85,7 +85,7 @@ export async function enviarReporte(id) {
       await client.query(
         `UPDATE reportes_soporte SET jira_key=$2, envio='ENVIADO', ultimo_error=NULL, updated_at=NOW() WHERE id=$1`, [id, key]);
       // Sin cuenta el correo no está verificado: el mensaje no lleva el nombre escrito en el formulario.
-      enviado = { key, email: ctx.email, nombre: sinCuenta ? null : ctx.nombre, categoria: rep.categoria, sinCuenta };
+      enviado = { key, email: ctx.email, nombre: sinCuenta ? null : ctx.nombre, categoria: rep.categoria, sinCuenta, rol: rep.rol };
     } catch (err) {
       await client.query(
         `UPDATE reportes_soporte SET intentos=intentos+1, ultimo_error=$2, updated_at=NOW() WHERE id=$1`,
@@ -106,7 +106,7 @@ export async function enviarReporte(id) {
   return Boolean(enviado);
 }
 
-async function enviarConfirmacion({ key, email, nombre, categoria, sinCuenta }) {
+async function enviarConfirmacion({ key, email, nombre, categoria, sinCuenta, rol }) {
   // El asunto no lleva texto del usuario; la clave de Jira se valida por si acaso.
   const clave = CLAVE_JIRA.test(key) ? key : '';
   await sendMail({
@@ -114,7 +114,7 @@ async function enviarConfirmacion({ key, email, nombre, categoria, sinCuenta }) 
     subject: clave ? `Recibimos tu reporte ${clave}` : 'Recibimos tu reporte',
     html: `<p>${nombre ? `Hola ${escapeHtml(nombre)},` : 'Hola,'}</p>
 <p>Recibimos tu reporte${clave ? ` <strong>${escapeHtml(clave)}</strong>` : ''} (${escapeHtml(CATEGORIAS[categoria] || categoria)}). Nuestro equipo de soporte lo revisará y te contactará si necesita más información.</p>
-${sinCuenta ? '' : `<p>Puedes ver su estado en «Reportar un problema» → «Mis reportes» en <a href="${escapeHtml(env.frontendUrl)}">${escapeHtml(env.frontendUrl)}</a>.</p>`}
+${sinCuenta ? '' : rol === 'CLIENTE' ? `<p>Puedes ver su estado y la conversación con soporte en la pestaña «Soporte» de tu panel en <a href="${escapeHtml(env.frontendUrl)}">${escapeHtml(env.frontendUrl)}</a>.</p>` : `<p>Puedes ver su estado en «Reportar un problema» → «Mis reportes» en <a href="${escapeHtml(env.frontendUrl)}">${escapeHtml(env.frontendUrl)}</a>.</p>`}
 <p>Equipo Estacionados</p>`
   });
 }
@@ -130,22 +130,145 @@ export async function enviarPendientes(limite = 20) {
     try { await enviarReporte(id); }
     catch (err) { logger.error({ err, reporteId: id }, 'Reintento de reporte falló'); }
   }
+  // Mensajes de las conversaciones (incluye los escritos antes de que el ticket llegara a Jira).
+  await enviarMensajesPendientes(limite);
 }
 
 export async function actualizarEstados() {
   const r = await pool.query(
-    `SELECT id, jira_key FROM reportes_soporte
-      WHERE envio='ENVIADO' AND created_at > NOW() - INTERVAL '30 days' ORDER BY created_at DESC LIMIT 200`);
-  for (const { id, jira_key } of r.rows) {
+    `SELECT rs.id, rs.jira_key, u.email, u.nombre FROM reportes_soporte rs LEFT JOIN usuarios u ON u.id=rs.usuario_id
+      WHERE rs.envio='ENVIADO' AND rs.created_at > NOW() - INTERVAL '30 days' ORDER BY rs.created_at DESC LIMIT 200`);
+  for (const rep of r.rows) {
     try {
-      const { nombre, categoria } = await clienteJira.estado(jira_key);
+      const { nombre, categoria } = await clienteJira.estado(rep.jira_key);
       await pool.query(
         `UPDATE reportes_soporte SET jira_estado=$2, jira_estado_categoria=$3, updated_at=NOW() WHERE id=$1`,
-        [id, nombre ? String(nombre).slice(0, 60) : null, categoria ? String(categoria).slice(0, 20) : null]);
+        [rep.id, nombre ? String(nombre).slice(0, 60) : null, categoria ? String(categoria).slice(0, 20) : null]);
     } catch (err) {
-      logger.warn({ err: String(err?.message || err), reporteId: id }, 'No se pudo consultar el estado en Jira');
+      logger.warn({ err: String(err?.message || err), reporteId: rep.id }, 'No se pudo consultar el estado en Jira');
+    }
+    // Respuestas nuevas del equipo: se guardan y se avisa por correo (una vez por cada tanda nueva).
+    try {
+      const nuevas = await sincronizarMensajes(rep);
+      if (nuevas > 0 && rep.email) await avisarRespuesta(rep);
+    } catch (err) {
+      logger.warn({ err: String(err?.message || err), reporteId: rep.id }, 'No se pudieron traer las respuestas de Jira');
     }
   }
+}
+
+// ---- Conversación de la solicitud ----
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const AUTOR_WEB = { CLIENTE: 'Dueño', USUARIO: 'Conductor' };
+
+// Solo el dueño de la solicitud la ve: un id ajeno o inválido responde igual que uno inexistente.
+async function reportePropio(usuarioId, id) {
+  if (!UUID.test(String(id))) return null;
+  const r = await pool.query('SELECT * FROM reportes_soporte WHERE id=$1 AND usuario_id=$2', [id, usuarioId]);
+  return r.rows[0] || null;
+}
+
+// Trae de Jira las respuestas del equipo (sin notas internas ni los mensajes que subió la web) y
+// guarda las que falten. Devuelve cuántas son nuevas.
+export async function sincronizarMensajes(rep) {
+  if (!rep.jira_key) return 0;
+  let nuevas = 0;
+  for (const c of await clienteJira.comentarios(rep.jira_key)) {
+    if (!esRespuestaDeSoporte(c.texto)) continue;
+    const creado = c.creado && !Number.isNaN(Date.parse(c.creado)) ? c.creado : new Date().toISOString();
+    const ins = await pool.query(
+      `INSERT INTO reportes_mensajes(reporte_id,autor,texto,jira_comment_id,created_at)
+       VALUES($1,'SOPORTE',$2,$3,$4) ON CONFLICT (reporte_id,jira_comment_id) DO NOTHING RETURNING id`,
+      [rep.id, String(c.texto).trim().slice(0, 4000), String(c.id).slice(0, 40), creado]);
+    nuevas += ins.rowCount;
+  }
+  return nuevas;
+}
+
+export async function verReporte(usuarioId, id) {
+  const rep = await reportePropio(usuarioId, id);
+  if (!rep) return null;
+  // Si Jira no responde, igual se muestra lo que ya está guardado.
+  try { await sincronizarMensajes(rep); }
+  catch (err) { logger.warn({ err: String(err?.message || err), reporteId: rep.id }, 'No se pudieron traer las respuestas de Jira'); }
+  const m = await pool.query(
+    'SELECT autor, texto, created_at FROM reportes_mensajes WHERE reporte_id=$1 ORDER BY created_at, id', [rep.id]);
+  return {
+    id: rep.id,
+    categoria: rep.categoria,
+    asunto: rep.asunto,
+    detalle: rep.detalle,
+    jiraKey: rep.jira_key,
+    estado: rep.jira_key ? (ESTADO_POR_CATEGORIA[rep.jira_estado_categoria] || 'RECIBIDO') : 'RECIBIDO',
+    createdAt: rep.created_at,
+    mensajes: m.rows.map(x => ({ autor: x.autor, texto: x.texto, createdAt: x.created_at }))
+  };
+}
+
+// Respuesta del usuario: se guarda primero (nunca se pierde) y se sube a Jira como comentario, en el
+// momento o en el reintento periódico.
+export async function responderReporte(usuario, id, texto) {
+  const rep = await reportePropio(usuario.id, id);
+  if (!rep) return null;
+  const r = await pool.query(
+    `INSERT INTO reportes_mensajes(reporte_id,autor,texto,envio) VALUES($1,'USUARIO',$2,'PENDIENTE') RETURNING id, created_at`,
+    [rep.id, texto]);
+  await registrarAuditoria(usuario.id, 'RESPONDER_REPORTE', 'reporte_soporte', rep.id, {});
+  try { await enviarMensaje(r.rows[0].id); }
+  catch (err) { logger.error({ err, reporteId: rep.id }, 'No se pudo subir el mensaje a Jira'); }
+  return { id: r.rows[0].id, autor: 'USUARIO', texto, createdAt: r.rows[0].created_at };
+}
+
+// Sube un mensaje PENDIENTE como comentario. Bloquea la fila: dos envíos simultáneos no lo duplican.
+async function enviarMensaje(id) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const r = await client.query(
+      `SELECT m.id, m.texto, rs.jira_key, rs.rol FROM reportes_mensajes m JOIN reportes_soporte rs ON rs.id=m.reporte_id
+        WHERE m.id=$1 AND m.envio='PENDIENTE' AND rs.jira_key IS NOT NULL
+        FOR UPDATE OF m SKIP LOCKED`, [id]);
+    if (!r.rowCount) { await client.query('ROLLBACK'); return false; }
+    const m = r.rows[0];
+    try {
+      const { id: comentario } = await clienteJira.comentar(m.jira_key, cuerpoComentarioWeb(AUTOR_WEB[m.rol] || m.rol, m.texto));
+      await client.query(`UPDATE reportes_mensajes SET envio='ENVIADO', jira_comment_id=$2 WHERE id=$1`, [id, String(comentario).slice(0, 40)]);
+    } catch (err) {
+      await client.query('UPDATE reportes_mensajes SET intentos=intentos+1 WHERE id=$1', [id]);
+      logger.warn({ err: String(err?.message || err), mensajeId: id }, 'Jira no recibió el mensaje; se reintentará');
+    }
+    await client.query('COMMIT');
+    return true;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function enviarMensajesPendientes(limite = 20) {
+  const r = await pool.query(
+    `SELECT m.id FROM reportes_mensajes m JOIN reportes_soporte rs ON rs.id=m.reporte_id
+      WHERE m.envio='PENDIENTE' AND rs.jira_key IS NOT NULL AND m.intentos < 50
+      ORDER BY m.created_at LIMIT $1`, [limite]);
+  for (const { id } of r.rows) {
+    try { await enviarMensaje(id); }
+    catch (err) { logger.error({ err, mensajeId: id }, 'Reintento de mensaje falló'); }
+  }
+}
+
+// Aviso por correo de una respuesta nueva. No incluye el texto: se lee con sesión en el panel.
+async function avisarRespuesta({ jira_key: key, email, nombre }) {
+  const clave = CLAVE_JIRA.test(key || '') ? key : '';
+  await sendMail({
+    to: email,
+    subject: clave ? `Soporte respondió tu solicitud ${clave}` : 'Soporte respondió tu solicitud',
+    html: `<p>${nombre ? `Hola ${escapeHtml(nombre)},` : 'Hola,'}</p>
+<p>Nuestro equipo de soporte respondió tu solicitud${clave ? ` <strong>${escapeHtml(clave)}</strong>` : ''}. Puedes leer la respuesta y contestar en la pestaña «Soporte» de tu panel en <a href="${escapeHtml(env.frontendUrl)}">${escapeHtml(env.frontendUrl)}</a>.</p>
+<p>Equipo Estacionados</p>`
+  });
 }
 
 export async function misReportes(usuarioId) {
