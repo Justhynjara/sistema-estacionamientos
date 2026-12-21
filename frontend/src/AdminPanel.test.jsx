@@ -16,8 +16,8 @@ const users = [
   { id: 'me', nombre: 'justhyn', email: 'just@x.cl', rol: 'ADMIN', activo: true }
 ];
 const parking = [
-  { id: 'p1', nombre: 'Estacionamiento Centro', direccion: 'Centro 1', cupo_maximo: 5, cupos_disponibles: 5, precio_minuto: 10, tarifa_minima: 100, cliente_id: '2', horario: null, tarifas_horario: null, total_tickets: 0, tickets_activos: 0 },
-  { id: 'p2', nombre: 'Estacionamiento Con Historial', direccion: 'Sur 2', cupo_maximo: 8, cupos_disponibles: 8, precio_minuto: 15, tarifa_minima: 200, cliente_id: '2', horario: null, tarifas_horario: null, total_tickets: 3, tickets_activos: 1 }
+  { id: 'p1', nombre: 'Estacionamiento Centro', direccion: 'Centro 1', cupo_maximo: 5, cupos_disponibles: 5, precio_minuto: 10, tarifa_minima: 100, cliente_id: '2', horario: null, tarifas_horario: null, total_tickets: 0, tickets_activos: 0, estado: true },
+  { id: 'p2', nombre: 'Estacionamiento Con Historial', direccion: 'Sur 2', cupo_maximo: 8, cupos_disponibles: 8, precio_minuto: 15, tarifa_minima: 200, cliente_id: '2', horario: null, tarifas_horario: null, total_tickets: 3, tickets_activos: 1, estado: false }
 ];
 
 beforeEach(() => {
@@ -29,6 +29,7 @@ beforeEach(() => {
     return Promise.resolve({ data: [] });
   });
   api.delete.mockResolvedValue({ data: { ok: true } });
+  api.patch.mockResolvedValue({ data: {} });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -100,6 +101,38 @@ describe('AdminPanel — eliminar estacionamiento', () => {
     await screen.findByText('Estacionamiento Centro');
     await user.click(screen.getByRole('button', { name: /eliminar estacionamiento centro/i }));
     expect(api.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminPanel — desactivar estacionamiento', () => {
+  test('desactiva uno activo tras confirmar', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<AdminPanel user={{ id: 'me' }} />);
+    await user.click(await screen.findByRole('tab', { name: /estacionamientos/i }));
+    await user.click(await screen.findByRole('button', { name: 'Desactivar Estacionamiento Centro' }));
+    expect(window.confirm).toHaveBeenCalled();
+    expect(api.patch).toHaveBeenCalledWith('/admin/parking/p1/estado', { estado: false });
+  });
+
+  test('uno desactivado muestra la etiqueta y se activa sin pedir confirmación', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<AdminPanel user={{ id: 'me' }} />);
+    await user.click(await screen.findByRole('tab', { name: /estacionamientos/i }));
+    expect(await screen.findByText('Desactivado')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Activar Estacionamiento Con Historial' }));
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(api.patch).toHaveBeenCalledWith('/admin/parking/p2/estado', { estado: true });
+  });
+
+  test('si se cancela la confirmación no se desactiva', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const user = userEvent.setup();
+    render(<AdminPanel user={{ id: 'me' }} />);
+    await user.click(await screen.findByRole('tab', { name: /estacionamientos/i }));
+    await user.click(await screen.findByRole('button', { name: 'Desactivar Estacionamiento Centro' }));
+    expect(api.patch).not.toHaveBeenCalled();
   });
 });
 
