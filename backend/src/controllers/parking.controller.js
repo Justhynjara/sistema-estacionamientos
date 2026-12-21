@@ -163,7 +163,8 @@ export async function updateTarifasHorario(req,res){
 // se cobran igual y su historial de ventas se conserva.
 export async function updateEstado(req,res){
   const {estado}=req.body;
-  const r=await pool.query('UPDATE estacionamientos SET estado=$1 WHERE id=$2 RETURNING *',[estado,req.params.id]);
+  // Activarlo a mano también le quita la marca de suspendido por deuda (no se vuelve a suspender solo ese mes).
+  const r=await pool.query('UPDATE estacionamientos SET estado=$1, suspendido_por_deuda=false WHERE id=$2 RETURNING *',[estado,req.params.id]);
   if(!r.rowCount) return res.status(404).json({error:'No encontrado'});
   const fila=r.rows[0];
   await registrarAuditoria(req.user.id, estado ? 'estacionamiento.activar' : 'estacionamiento.desactivar', 'estacionamiento', fila.id, { nombre: fila.nombre });
