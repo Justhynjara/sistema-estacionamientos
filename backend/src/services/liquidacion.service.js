@@ -7,6 +7,7 @@ import { ErrorNegocio } from '../utils/errores.js';
 import { webpayTransaction } from './webpay.service.js';
 import { registrarAuditoria } from './audit.service.js';
 import crypto from 'crypto';
+import { hoyChile, sumarDias, PLAZO_PAGO_DIAS } from './cobranza.service.js';
 
 // Comisión de Estacionados sobre los ingresos mensuales del dueño (IVA incluido): cláusula séptima del contrato.
 export const PORCENTAJE_COMISION = 20;
@@ -161,11 +162,12 @@ export async function generarLiquidaciones(periodo = periodoAnterior(), { ahora 
       const l = await calcularLiquidacion(d.id, periodo, { desde: d.firmado_en });
       const ins = await pool.query(
         `INSERT INTO liquidaciones(cliente_id,periodo,desde,hasta,cobrado_tickets,cantidad_tickets,cobrado_reservas,cantidad_reservas,
-                                   cobrado_arriendos,cantidad_arriendos,ingresos,porcentaje,comision,saldo,estado,detalle)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb)
+                                   cobrado_arriendos,cantidad_arriendos,ingresos,porcentaje,comision,saldo,estado,detalle,vence_en)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17)
          ON CONFLICT (cliente_id, periodo) DO NOTHING RETURNING id`,
         [d.id, fecha, l.desde, l.hasta, l.cobrado_tickets, l.cantidad_tickets, l.cobrado_reservas, l.cantidad_reservas,
-         l.cobrado_arriendos, l.cantidad_arriendos, l.ingresos, l.porcentaje, l.comision, l.saldo, l.estado, JSON.stringify(l.detalle)]
+         l.cobrado_arriendos, l.cantidad_arriendos, l.ingresos, l.porcentaje, l.comision, l.saldo, l.estado, JSON.stringify(l.detalle),
+         sumarDias(hoyChile(ahora), PLAZO_PAGO_DIAS)]
       );
       if (!ins.rowCount) continue;
       creadas++;
