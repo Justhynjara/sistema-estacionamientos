@@ -1242,3 +1242,21 @@ body:has(.acceso)::before{background:#050f1f}
   .site-footer nav{gap:0 20px}
   .site-footer nav a{display:inline-flex;align-items:center;min-height:44px}
 }
+
+/* ---------- Paneles en teléfonos ---------- */
+/* Un .sr-only (posición absoluta) dentro de una tabla se ubicaba respecto de la página y no del
+   recuadro con desplazamiento: ensanchaba toda la página. El recuadro pasa a ser su referencia. */
+.table-wrap{position:relative}
+@media (max-width:640px){
+  /* Con sesión, "Estacionados" quedaba bajo el botón Configuración: la marca no se encoge y
+     Configuración queda solo con su ícono (su nombre sigue en aria-label). */
+  .site-header .brand{flex:none;white-space:nowrap}
+  .site-header .actions{flex-wrap:nowrap;margin-left:auto}
+  .site-header .actions button .opcional{display:none}
+  .site-header .actions button.small{min-width:44px;justify-content:center}
+}
+@media (pointer:coarse){
+  /* Áreas táctiles de 44 px en los paneles: pestañas, botones chicos, enlaces-botón y el período. */
+  .tab,main button.small,main .link-button,.segmentos .filtro,.vidrio .segmentos .filtro{min-height:44px}
+  main .link-button{display:inline-flex;align-items:center}
+}
