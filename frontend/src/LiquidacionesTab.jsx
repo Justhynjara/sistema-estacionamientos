@@ -20,6 +20,14 @@ function mesAnterior() {
 
 const ACCION = { PAGADA: 'pagada', TRANSFERIDA: 'transferida' };
 
+const COBRANZA = {
+  AL_DIA: { texto: 'Al día', cls: 'ok' },
+  POR_VENCER: { texto: 'Por vencer', cls: 'info' },
+  VENCIDA: { texto: 'Vencida', cls: 'warn' },
+  SUSPENDIDA: { texto: 'Suspendida', cls: 'off' }
+};
+const fechaCorta = f => f.split('-').reverse().join('-');
+
 export default function LiquidacionesTab() {
   const [periodo, setPeriodo] = useState(mesAnterior);
   const [filas, setFilas] = useState(null);
@@ -78,7 +86,7 @@ export default function LiquidacionesTab() {
         <div className="table-wrap">
           <table className="table">
             <thead>
-              <tr><th>Dueño</th><th>Ingresos</th><th>Comisión</th><th>Reservas</th><th>Saldo</th><th>Estado</th><th></th></tr>
+              <tr><th>Dueño</th><th>Ingresos</th><th>Comisión</th><th>Reservas</th><th>Saldo</th><th>Estado</th><th>Cobranza</th><th></th></tr>
             </thead>
             <tbody>
               {filas.map(f => {
@@ -91,6 +99,10 @@ export default function LiquidacionesTab() {
                     <td data-label="Reservas" className="mono">{formatCLP(f.cobrado_reservas)}</td>
                     <td data-label="Saldo" className="mono">{formatCLP(f.saldo)}</td>
                     <td data-label="Estado"><span className={`badge ${e.cls}`}>{e.texto}</span></td>
+                    <td data-label="Cobranza">
+                      {COBRANZA[f.cobranza] && <span className={`badge ${COBRANZA[f.cobranza].cls}`}>{COBRANZA[f.cobranza].texto}</span>}
+                      {f.estado === 'PENDIENTE' && f.vence_en && <><br /><span className="muted small">Vence {fechaCorta(f.vence_en)}</span></>}
+                    </td>
                     <td>
                       {f.estado === 'PENDIENTE' && <button type="button" className="secondary small" onClick={() => setConfirmar({ fila: f, estado: 'PAGADA' })}>Marcar pagada</button>}
                       {f.estado === 'A_FAVOR_DUENO' && <button type="button" className="secondary small" onClick={() => setConfirmar({ fila: f, estado: 'TRANSFERIDA' })}>Marcar transferida</button>}

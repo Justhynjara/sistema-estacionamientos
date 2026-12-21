@@ -228,6 +228,10 @@ button.secondary.small,button.danger.small{padding:5.5px 10px}
   white-space:nowrap;
 }
 .badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none;margin-top:-1px}
+/* Aviso de cobro arriba del panel del dueño: es un badge, pero de ancho completo y con texto que salta de línea. */
+.aviso-cobro{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;width:100%;white-space:normal;font-size:.9rem;padding:10px 12px;margin:0 0 12px}
+.aviso-cobro::before{display:none}
+.aviso-cobro span{flex:1 1 220px;min-width:0}
 .badge.ok{background:var(--free-bg);color:var(--free)}
 .badge.off{background:var(--full-bg);color:var(--full)}
 .badge.info{background:var(--info-bg);color:var(--info)}
