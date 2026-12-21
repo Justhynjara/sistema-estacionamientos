@@ -157,3 +157,15 @@ export async function updateTarifasHorario(req,res){
   await registrarAuditoria(req.user.id, 'estacionamiento.actualizar_tarifas_horario', 'estacionamiento', r.rows[0].id, { tarifas_horario });
   res.json(conHorario(r.rows[0]));
 }
+
+// Desactivar o volver a activar un estacionamiento. Desactivado no aparece en el mapa ni en la búsqueda,
+// y no emite, reserva ni arrienda (todas esas rutas exigen estado=true); los autos que ya están adentro
+// se cobran igual y su historial de ventas se conserva.
+export async function updateEstado(req,res){
+  const {estado}=req.body;
+  const r=await pool.query('UPDATE estacionamientos SET estado=$1 WHERE id=$2 RETURNING *',[estado,req.params.id]);
+  if(!r.rowCount) return res.status(404).json({error:'No encontrado'});
+  const fila=r.rows[0];
+  await registrarAuditoria(req.user.id, estado ? 'estacionamiento.activar' : 'estacionamiento.desactivar', 'estacionamiento', fila.id, { nombre: fila.nombre });
+  res.json(conHorario(fila));
+}
