@@ -17,8 +17,11 @@ export const reserveTicketSchema = z.object({
   patente
 });
 
+// estacionamiento_id (opcional): el recinto que el dueño tiene abierto. Si viene, el ticket debe ser
+// de ese recinto; sin él (QR abierto desde la cámara del teléfono) basta con que sea del dueño.
 export const closeTicketSchema = z.object({
-  codigo_qr: z.string().trim().min(4)
+  codigo_qr: z.string().trim().min(4),
+  estacionamiento_id: uuid.optional()
 });
 
 // El cobro real (a diferencia de la cotización) siempre debe registrar con qué medio pagó el
@@ -35,7 +38,8 @@ export const codigoParamSchema = z.object({
 });
 
 export const checkinSchema = z.object({
-  codigo_qr: z.string().trim().min(4)
+  codigo_qr: z.string().trim().min(4),
+  estacionamiento_id: uuid.optional()
 });
 
 export const dashboardQuerySchema = z.object({

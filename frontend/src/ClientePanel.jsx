@@ -155,7 +155,7 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
     if (!c) return;
     setLoading('checkin'); setMensaje(null); setCobro(null);
     try {
-      await api.post('/tickets/checkin', { codigo_qr: c });
+      await api.post('/tickets/checkin', { codigo_qr: c, estacionamiento_id: estacionamientoId || undefined });
       setMensaje({ tipo: 'ok', texto: 'Reserva validada: el vehículo ya está activo dentro del estacionamiento.' });
       setCodigo('');
       reloadParking(); cargarActivos();
@@ -168,7 +168,8 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
     if (!c) return;
     setLoading('cobro'); setMensaje(null); setCobro(null);
     try {
-      const q = await api.post('/tickets/quote', { codigo_qr: c });
+      // Con un recinto abierto, el servidor rechaza un QR de otro recinto del mismo dueño.
+      const q = await api.post('/tickets/quote', { codigo_qr: c, estacionamiento_id: estacionamientoId || undefined });
       setCobro({
         codigo: c,
         monto: Number(q.data.monto),
@@ -205,7 +206,7 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
     }
     setLoading('cobro-confirm');
     try {
-      const r = await api.post('/tickets/close', { codigo_qr: cobro.codigo, metodo_pago: cobro.metodo, cotizacion: cobro.cotizacion });
+      const r = await api.post('/tickets/close', { codigo_qr: cobro.codigo, metodo_pago: cobro.metodo, cotizacion: cobro.cotizacion, estacionamiento_id: estacionamientoId || undefined });
       const monto = Number(r.data.monto);
       const vuelto = recibido - monto;
       setMensaje({

@@ -16,12 +16,12 @@ r.post('/',auth,roles('CLIENTE'),validateBody(createTicketSchema),async(req,res)
 });
 
 r.post('/close',auth,roles('CLIENTE'),validateBody(closeTicketWithMethodSchema),async(req,res)=>{
-  try{res.json(await closeTicket(req.body.codigo_qr,req.user.id,req.body.metodo_pago,req.body.cotizacion));}
+  try{res.json(await closeTicket(req.body.codigo_qr,req.user.id,req.body.metodo_pago,req.body.cotizacion,req.body.estacionamiento_id));}
   catch(e){responderErrorNegocio(res,e);}
 });
 
 r.post('/quote',auth,roles('CLIENTE'),validateBody(closeTicketSchema),async(req,res)=>{
-  try{res.json(await quoteTicket(req.body.codigo_qr,req.user.id));}
+  try{res.json(await quoteTicket(req.body.codigo_qr,req.user.id,req.body.estacionamiento_id));}
   catch(e){responderErrorNegocio(res,e);}
 });
 
@@ -51,7 +51,7 @@ r.get('/publico/:codigo_qr',ticketPublicoLimiter,validateParams(codigoParamSchem
 
 // Check-in de una reserva al llegar al estacionamiento: lo hace el dueño (o su personal).
 r.post('/checkin',auth,roles('CLIENTE'),validateBody(checkinSchema),async(req,res)=>{
-  try{res.json(await checkinTicket(req.body.codigo_qr,req.user.id));}
+  try{res.json(await checkinTicket(req.body.codigo_qr,req.user.id,req.body.estacionamiento_id));}
   catch(e){responderErrorNegocio(res,e);}
 });
 
