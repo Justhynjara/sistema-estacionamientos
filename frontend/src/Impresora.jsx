@@ -26,7 +26,11 @@ export function BotonImprimir({ datos, children, className, iconSize }) {
     setEstado('');
     try { await compartirTicket(datos); } catch { setEstado('errorImagen'); }
   }
+  // En el iPhone (y celulares sin conexión directa) el diálogo del navegador solo ofrece AirPrint en
+  // hoja carta, que no llega a la térmica Bluetooth: ahí el botón manda la imagen a la app de impresión.
+  const soloApp = !impresoraSoportada() && puedeCompartirImagen();
   async function imprimir() {
+    if (soloApp) return compartir();
     if (!impresoraSoportada()) return porNavegador();
     try {
       let puerto = await impresoraConectada();
@@ -44,8 +48,8 @@ export function BotonImprimir({ datos, children, className, iconSize }) {
       <button type="button" className={className} onClick={imprimir} disabled={estado === 'enviando'}>
         {estado === 'enviando' ? <span className="spinner" /> : <Icon name="printer" size={iconSize} />}{children}
       </button>
-      {puedeCompartirImagen() && <button type="button" className="secondary small" onClick={compartir}>Enviar a app de impresión</button>}
-      {estado === 'errorImagen' && <span className="small" role="alert">No se pudo compartir el ticket. Intenta con el botón de imprimir.</span>}
+      {!soloApp && puedeCompartirImagen() && <button type="button" className="secondary small" onClick={compartir}>Enviar a app de impresión</button>}
+      {estado === 'errorImagen' && <span className="small" role="alert">No se pudo enviar el ticket a la app de impresión. Intenta de nuevo.</span>}
       {(estado === 'error' || estado === 'sinElegir') && (
         <>
           <button type="button" className="secondary small" onClick={() => { setEstado(''); porNavegador(); }}>Usar otra impresora</button>

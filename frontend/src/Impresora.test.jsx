@@ -98,17 +98,36 @@ describe('BotonImprimir', () => {
 });
 
 describe('ticket como imagen en el celular', () => {
-  test('solo aparece donde se puede compartir, y avisa si falla', async () => {
-    const { unmount } = render(<BotonImprimir datos={datos}>Imprimir ticket</BotonImprimir>);
+  afterEach(() => puedeCompartirImagen.mockReturnValue(false));
+
+  test('en un computador sin compartir, no ofrece la app de impresión', () => {
+    render(<BotonImprimir datos={datos}>Imprimir ticket</BotonImprimir>);
     expect(screen.queryByRole('button', { name: /app de impresión/ })).not.toBeInTheDocument();
-    unmount();
+  });
+
+  test('en el celular sin conexión directa, «Imprimir ticket» va directo a la app de impresión (no al diálogo carta)', async () => {
+    puedeCompartirImagen.mockReturnValue(true);
+    render(<BotonImprimir datos={datos}>Imprimir ticket</BotonImprimir>);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    await userEvent.setup().click(screen.getByRole('button', { name: /imprimir ticket/i }));
+    expect(compartirTicket).toHaveBeenCalledWith(datos);
+    expect(imprimirTicket).not.toHaveBeenCalled();
+  });
+
+  test('si compartir falla, avisa', async () => {
     puedeCompartirImagen.mockReturnValue(true);
     compartirTicket.mockRejectedValueOnce(new Error('x'));
     render(<BotonImprimir datos={datos}>Imprimir ticket</BotonImprimir>);
-    await userEvent.setup().click(screen.getByRole('button', { name: /app de impresión/ }));
-    expect(compartirTicket).toHaveBeenCalledWith(datos);
-    expect(await screen.findByRole('alert')).toHaveTextContent(/no se pudo compartir/i);
-    puedeCompartirImagen.mockReturnValue(false);
+    await userEvent.setup().click(screen.getByRole('button', { name: /imprimir ticket/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no se pudo enviar el ticket a la app de impresión/i);
+  });
+
+  test('en un celular que sí conecta directo, conserva los dos caminos', () => {
+    puedeCompartirImagen.mockReturnValue(true);
+    conSerial({ getPorts: vi.fn(() => Promise.resolve([])), requestPort: vi.fn() });
+    render(<BotonImprimir datos={datos}>Imprimir ticket</BotonImprimir>);
+    expect(screen.getByRole('button', { name: /imprimir ticket/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /app de impresión/ })).toBeInTheDocument();
   });
 });
 
