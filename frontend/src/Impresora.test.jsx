@@ -6,7 +6,7 @@ vi.mock('./utils/print.js', () => ({ imprimirTicket: vi.fn() }));
 vi.mock('./utils/ticketImagen.js', () => ({ compartirTicket: vi.fn(), puedeCompartirImagen: vi.fn(() => false) }));
 import { imprimirTicket } from './utils/print.js';
 import { compartirTicket, puedeCompartirImagen } from './utils/ticketImagen.js';
-import { BotonImprimir, ConexionImpresora } from './Impresora.jsx';
+import { BotonImprimir, ConexionImpresora, imprimirDirecto } from './Impresora.jsx';
 import { armarTicket, fila, limpiar, partir } from './utils/impresora.js';
 
 const datos = { nombreEstacionamiento: 'Parking', codigo: 'abc', detalle: [['Patente', 'BCDF12']] };
@@ -134,5 +134,31 @@ describe('ConexionImpresora', () => {
     expect(await screen.findByRole('button', { name: 'Cambiar impresora' })).toBeInTheDocument();
     expect(vieja.forget).toHaveBeenCalled();
     expect(nueva.forget).not.toHaveBeenCalled();
+  });
+});
+
+describe('imprimirDirecto (impresión automática sin tocar botones)', () => {
+  test('sin soporte de conexión directa devuelve false y no abre el diálogo del navegador', async () => {
+    expect(await imprimirDirecto(datos)).toBe(false);
+    expect(imprimirTicket).not.toHaveBeenCalled();
+  });
+
+  test('sin impresora elegida devuelve false y nunca pide elegir una', async () => {
+    const requestPort = vi.fn();
+    conSerial({ getPorts: vi.fn(() => Promise.resolve([])), requestPort });
+    expect(await imprimirDirecto(datos)).toBe(false);
+    expect(requestPort).not.toHaveBeenCalled();
+  });
+
+  test('con la impresora ya elegida envía el ticket y devuelve true', async () => {
+    const puerto = puertoFalso();
+    conSerial({ getPorts: vi.fn(() => Promise.resolve([puerto])), requestPort: vi.fn() });
+    expect(await imprimirDirecto(datos)).toBe(true);
+    expect(puerto.enviados).toEqual(Array.from(armarTicket(datos)));
+  });
+
+  test('si la impresora falla devuelve false en vez de romper la emisión', async () => {
+    conSerial({ getPorts: vi.fn(() => Promise.resolve([puertoFalso({ falla: true })])), requestPort: vi.fn() });
+    expect(await imprimirDirecto(datos)).toBe(false);
   });
 });

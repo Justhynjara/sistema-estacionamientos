@@ -7,6 +7,18 @@ import { CAMBIO_IMPRESORA, armarTicket, conectarImpresora, enviarAImpresora, imp
 // Donde se puede, el ticket sale directo en la térmica (la primera vez pide elegirla: en el diálogo del
 // sistema no aparece si no tiene controlador). En el resto se usa el diálogo del navegador.
 // En el celular también se puede pasar como imagen de 58 mm a una app de impresión.
+// Impresión automática (justo después de emitir o cobrar): solo si la térmica ya fue elegida antes,
+// porque sin un clic el navegador no deja abrir el selector ni el diálogo de impresión.
+// Devuelve true si el ticket salió; false si no hay impresora o falló (queda el botón para imprimir).
+export async function imprimirDirecto(datos) {
+  try {
+    const puerto = await impresoraConectada();
+    if (!puerto) return false;
+    await enviarAImpresora(puerto, armarTicket(datos));
+    return true;
+  } catch { return false; }
+}
+
 export function BotonImprimir({ datos, children, className, iconSize }) {
   const [estado, setEstado] = useState(''); // '' | enviando | sinElegir | error | errorImagen
   const porNavegador = () => imprimirTicket({ ...datos, termica: true });
