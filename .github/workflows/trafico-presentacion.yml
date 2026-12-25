@@ -32,6 +32,8 @@ jobs:
     env:
       TRAFICO_EMAIL: ${{ secrets.TRAFICO_EMAIL }}
       TRAFICO_PASSWORD: ${{ secrets.TRAFICO_PASSWORD }}
+      # Clave de la app de autenticación; solo hace falta si la cuenta usa la verificación en dos pasos.
+      TRAFICO_TOTP_SECRETO: ${{ secrets.TRAFICO_TOTP_SECRETO }}
       MINUTOS: ${{ inputs.minutos || 55 }}
     steps:
       - name: Fecha de término (25-12-2026) y horario de atención
