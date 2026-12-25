@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { api } from './services/api.js';
 import QRCodeCanvas from './QRCode.jsx';
 import Pagination, { usePagination } from './Pagination.jsx';
-import { BotonImprimir, ConexionImpresora } from './Impresora.jsx';
+import { BotonImprimir, ConexionImpresora, imprimirDirecto } from './Impresora.jsx';
 import QRScanner from './QRScanner.jsx';
 // El lector de patentes (y su OCR) se descarga solo cuando el cajero abre la cámara.
 const PatenteScanner = lazy(() => import('./PatenteScanner.jsx'));
@@ -210,6 +210,7 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
       const r = await api.post('/tickets/close', { codigo_qr: cobro.codigo, metodo_pago: cobro.metodo, cotizacion: cobro.cotizacion, estacionamiento_id: estacionamientoId || undefined });
       const monto = Number(r.data.monto);
       const vuelto = recibido - monto;
+      let comprobante;
       setMensaje({
         tipo: 'ok',
         texto: cobro.mensual ? 'Salida registrada (arriendo mensual): sin cobro.' : esEfectivo
@@ -217,7 +218,7 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
               ? `Cobro registrado (Efectivo): $${monto.toLocaleString('es-CL')} — Vuelto: $${vuelto.toLocaleString('es-CL')}`
               : `Cobro registrado (Efectivo): $${monto.toLocaleString('es-CL')} — Faltan $${Math.abs(vuelto).toLocaleString('es-CL')} (el monto subió entre la cotización y el cobro)`)
           : `Cobro registrado (${METODO_LABEL[cobro.metodo]}): $${monto.toLocaleString('es-CL')}`,
-        comprobante: {
+        comprobante: (comprobante = {
           nombreEstacionamiento: r.data.estacionamiento_nombre,
           direccion: r.data.estacionamiento_direccion,
           codigo: r.data.codigo_qr,
@@ -231,10 +232,13 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
             ...(esEfectivo ? [['Recibido', `$${recibido.toLocaleString('es-CL')}`], ['Vuelto', `$${Math.max(0, vuelto).toLocaleString('es-CL')}`]] : [])
           ],
           pie: 'Comprobante de pago — Gracias por su preferencia'
-        }
+        })
       });
       setCobro(null); setCodigo('');
       reloadParking(); cargarActivos();
+      // El comprobante sale solo en la térmica ya elegida; el botón queda para reimprimir.
+      const impreso = await imprimirDirecto(comprobante);
+      if (impreso) setMensaje(m => m && m.comprobante === comprobante ? { ...m, impreso: true } : m);
     } catch (err) {
       // Si otra pestaña (u otro cajero) lo cobró primero, se quita la tarjeta y se refresca la lista.
       const msg = err.response?.data?.error;
@@ -384,6 +388,7 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
         {mensaje && (
           <div ref={mensajeRef} className={'badge ' + mensaje.tipo}>
             <span style={{ flex: 1 }}>{mensaje.texto}</span>
+            {mensaje.impreso && <span className="badge ok" role="status">Comprobante enviado a la impresora</span>}
             {mensaje.comprobante && <BotonImprimir datos={mensaje.comprobante} className="secondary small" iconSize={16}>Imprimir comprobante</BotonImprimir>}
           </div>
         )}
@@ -400,6 +405,21 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
   );
 }
 
+// Lo que lleva impreso el ticket de entrada (mismo contenido para la impresión automática y el botón).
+function datosTicket(t) {
+  return {
+    nombreEstacionamiento: t.nombre,
+    direccion: t.direccion,
+    codigo: t.codigo,
+    detalle: [
+      ['Patente', t.patente || '—'],
+      ['Entrada', fmtFechaTicket(t.fechaEntrada)],
+      ['Tarifa', t.tarifa]
+    ],
+    pie: 'Conserve este ticket para retirar su vehículo'
+  };
+}
+
 function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketConsumido }) {
   const [ticketEmitido, setTicketEmitido] = useState(null);
   const [emitiendo, setEmitiendo] = useState(null); // { p, patente, loading }
@@ -412,18 +432,23 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
   const [modoDirecto] = useState(() => !!ticketInicial);
 
   function iniciarEmision(p) {
-    setEmitiendo({ p, patente: '', loading: false, escaneando: false, leidaConCamara: false });
+    setEmitiendo({ p, patente: '', loading: false, escaneando: false });
   }
 
-  async function confirmarEmision() {
-    const { p, patente } = emitiendo;
-    setEmitiendo(e => ({ ...e, loading: true }));
+  // `patenteLeida` llega desde la cámara: ahí se emite sin esperar otro clic, para no perder segundos.
+  async function confirmarEmision(patenteLeida) {
+    const { p } = emitiendo;
+    const patente = typeof patenteLeida === 'string' ? patenteLeida : emitiendo.patente;
+    setEmitiendo(e => ({ ...e, patente, escaneando: false, loading: true, error: '' }));
     try {
       const r = await api.post('/tickets', { estacionamiento_id: p.id, patente: patente.replace(/[\s.\-·]/g, '').toUpperCase() || null });
-      setTicketEmitido({ codigo: r.data.codigo_qr, nombre: p.nombre, direccion: p.direccion, patente: r.data.patente, fechaEntrada: r.data.fecha_entrada, tarifa: formatTarifa(p), arriendo: r.data.arriendo || null });
+      const emitido = { codigo: r.data.codigo_qr, nombre: p.nombre, direccion: p.direccion, patente: r.data.patente, fechaEntrada: r.data.fecha_entrada, tarifa: formatTarifa(p), arriendo: r.data.arriendo || null };
+      setTicketEmitido(emitido);
       setEmitiendo(null);
       reloadParking();
       setVersionActivos(v => v + 1);
+      // El ticket sale solo en la térmica ya elegida; si no hay, queda el botón «Imprimir ticket».
+      if (await imprimirDirecto(datosTicket(emitido))) setTicketEmitido(t => t && t.codigo === emitido.codigo ? { ...t, impreso: true } : t);
     } catch (err) {
       // El motivo concreto (patente inválida, ya está dentro, sin cupos) junto al formulario.
       setEmitiendo(e => ({ ...e, loading: false, error: err.response?.data?.detalles?.[0]?.mensaje || err.response?.data?.error || 'No se pudo emitir el ticket' }));
@@ -493,12 +518,12 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
         <div className="card">
           <h3>Emitir ticket en {emitiendo.p.nombre}</h3>
           <p className="muted small">{emitiendo.p.direccion}</p>
-          <div className="row-form">
+          <form className="row-form" onSubmit={e => { e.preventDefault(); if (!emitiendo.loading) confirmarEmision(); }}>
             <input
               className="mono"
               placeholder="Patente del vehículo (opcional)"
               value={emitiendo.patente}
-              onChange={e => setEmitiendo({ ...emitiendo, patente: e.target.value, error: '', leidaConCamara: false })}
+              onChange={e => setEmitiendo({ ...emitiendo, patente: e.target.value, error: '' })}
               aria-label="Patente del vehículo"
               maxLength={12}
               autoFocus
@@ -506,12 +531,11 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
             <button type="button" className="secondary" onClick={() => setEmitiendo(e => ({ ...e, escaneando: true }))} disabled={emitiendo.loading || emitiendo.escaneando}>
               <Icon name="camera" />Leer con cámara
             </button>
-          </div>
-          {emitiendo.leidaConCamara && <p className="muted small patente-leida" role="status">Leída con cámara — revisa antes de emitir.</p>}
+          </form>
           {emitiendo.escaneando && (
             <Suspense fallback={<p className="muted small" role="status">Abriendo cámara…</p>}>
               <PatenteScanner
-                onResult={patente => setEmitiendo(e => e && ({ ...e, patente, escaneando: false, leidaConCamara: true, error: '' }))}
+                onResult={patente => confirmarEmision(patente)}
                 onClose={() => setEmitiendo(e => e && ({ ...e, escaneando: false }))}
               />
             </Suspense>
@@ -539,18 +563,9 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
             <QRCodeCanvas value={qrPayload(ticketEmitido.codigo)} downloadable filename={`ticket-${ticketEmitido.codigo.slice(0, 8)}`} label="Código QR del ticket" />
           </div>
           <p className="codigo-largo">{ticketEmitido.codigo}</p>
+          {ticketEmitido.impreso && <p className="badge ok" role="status">Ticket enviado a la impresora</p>}
           <div className="row-form">
-            <BotonImprimir datos={{
-              nombreEstacionamiento: ticketEmitido.nombre,
-              direccion: ticketEmitido.direccion,
-              codigo: ticketEmitido.codigo,
-              detalle: [
-                ['Patente', ticketEmitido.patente || '—'],
-                ['Entrada', fmtFechaTicket(ticketEmitido.fechaEntrada)],
-                ['Tarifa', ticketEmitido.tarifa]
-              ],
-              pie: 'Conserve este ticket para retirar su vehículo'
-            }}>Imprimir ticket</BotonImprimir>
+            <BotonImprimir datos={datosTicket(ticketEmitido)}>Imprimir ticket</BotonImprimir>
             <button type="button" className="secondary" onClick={() => setTicketEmitido(null)}>Cerrar</button>
           </div>
         </div>

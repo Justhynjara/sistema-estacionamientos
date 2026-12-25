@@ -16,8 +16,12 @@ vi.mock('./PatenteScanner.jsx', () => ({
   )
 }));
 
+// La impresión directa en la térmica se reemplaza por un espía: devuelve true si "hay impresora".
+vi.mock('./Impresora.jsx', async importOriginal => ({ ...(await importOriginal()), imprimirDirecto: vi.fn(() => Promise.resolve(true)) }));
+
 import ClientePanel from './ClientePanel.jsx';
 import { api } from './services/api.js';
+import { imprimirDirecto } from './Impresora.jsx';
 
 const parking = [{ id: 'p1', nombre: 'Parking Centro', direccion: 'Centro', precio_minuto: 25, tarifa_minima: 500, cupo_maximo: 10, cupos_disponibles: 5 }];
 const activo = { id: 't1', codigo_qr: 'QR-1', patente: 'AB1234', fecha_entrada: new Date().toISOString(), estado: 'ACTIVO', estacionamiento_id: 'p1', estacionamiento_nombre: 'Parking Centro', precio_minuto: 25, tarifa_minima: 500 };
@@ -100,6 +104,29 @@ describe('ClientePanel — cobro sin Webpay', () => {
     expect(await screen.findByText(/no corresponde a este estacionamiento: es de «parking norte»/i)).toBeInTheDocument();
     expect(screen.queryByText(/total a pagar/i)).not.toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalledWith('/tickets/close', expect.anything());
+  });
+
+  test('al confirmar el cobro el comprobante se imprime de inmediato', async () => {
+    api.post.mockImplementation((url, body) => {
+      if (url === '/tickets/quote') return Promise.resolve({ data: { monto: 3000, descuentoReserva: 0, cotizacion: 'COT-1', patente: 'AB1234', estacionamiento_nombre: 'Parking Centro', estacionamiento_direccion: 'Centro', fecha_entrada: activo.fecha_entrada } });
+      if (url === '/tickets/close') return Promise.resolve({ data: { estado: 'CERRADO', monto: 3000, codigo_qr: body.codigo_qr, metodo_pago: body.metodo_pago, patente: 'AB1234', estacionamiento_nombre: 'Parking Centro', estacionamiento_direccion: 'Centro', fecha_entrada: activo.fecha_entrada, descuentoReserva: 0 } });
+    });
+    const user = userEvent.setup();
+    render(<ClientePanel />);
+    await abrirParkingYCobrarDeLaFila(user);
+    await screen.findByText('Total a pagar: $3.000');
+    await user.click(screen.getByRole('button', { name: /^débito$/i }));
+    expect(imprimirDirecto).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /confirmar cobro con débito/i }));
+
+    expect(await screen.findByText(/comprobante enviado a la impresora/i)).toBeInTheDocument();
+    expect(imprimirDirecto).toHaveBeenCalledTimes(1);
+    const datos = imprimirDirecto.mock.calls[0][0];
+    expect(datos.codigo).toBe('QR-1');
+    expect(datos.detalle).toContainEqual(['Total a pagar', '$3.000']);
+    expect(datos.detalle).toContainEqual(['Método de pago', 'Débito']);
+    // Se puede reimprimir si se acabó el papel.
+    expect(screen.getByRole('button', { name: /imprimir comprobante/i })).toBeInTheDocument();
   });
 
   test('cobro en efectivo: exige un monto recibido suficiente antes de habilitar confirmar', async () => {
@@ -291,14 +318,18 @@ describe('ClientePanel — dashboard', () => {
   });
 });
 
-describe('ClientePanel — leer la patente con la cámara', () => {
+describe('ClientePanel — emitir e imprimir al instante', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    imprimirDirecto.mockResolvedValue(true);
     api.get.mockImplementation(url => {
       if (url === '/parking/mine') return Promise.resolve({ data: parking });
       if (url === '/tickets/active') return Promise.resolve({ data: [] });
       return Promise.resolve({ data: [] });
     });
+    api.post.mockImplementation((url, body) => url === '/tickets'
+      ? Promise.resolve({ data: { codigo_qr: 'QR-NUEVO', patente: body.patente, fecha_entrada: new Date().toISOString() } })
+      : Promise.resolve({ data: {} }));
   });
 
   async function abrirEmision(user) {
@@ -307,27 +338,63 @@ describe('ClientePanel — leer la patente con la cámara', () => {
     await user.click(await screen.findByRole('button', { name: /emitir ticket en parking centro/i }));
   }
 
-  test('el botón Leer con cámara abre el lector y rellena la patente sin emitir', async () => {
+  test('al leer la patente con la cámara emite el ticket y lo imprime sin más botones', async () => {
     const user = userEvent.setup();
     await abrirEmision(user);
     await user.click(screen.getByRole('button', { name: /leer con cámara/i }));
     await user.click(await screen.findByRole('button', { name: 'simular lectura' }));
 
-    expect(screen.getByLabelText('Patente del vehículo')).toHaveValue('BBCD12');
-    expect(screen.getByText(/leída con cámara — revisa antes de emitir/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'simular lectura' })).not.toBeInTheDocument();
-    // La lectura nunca emite sola: eso sigue siendo "Confirmar emisión".
-    expect(api.post).not.toHaveBeenCalled();
+    expect(await screen.findByText(/ticket enviado a la impresora/i)).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith('/tickets', { estacionamiento_id: 'p1', patente: 'BBCD12' });
+    expect(imprimirDirecto).toHaveBeenCalledTimes(1);
+    const datos = imprimirDirecto.mock.calls[0][0];
+    expect(datos.codigo).toBe('QR-NUEVO');
+    expect(datos.detalle).toContainEqual(['Patente', 'BBCD12']);
+    expect(screen.getByRole('button', { name: /imprimir ticket/i })).toBeInTheDocument();
   });
 
-  test('editar la patente a mano quita el aviso de lectura por cámara', async () => {
+  test('si la emisión por cámara falla, deja la patente leída y el motivo para corregir', async () => {
+    api.post.mockRejectedValue({ response: { data: { error: 'Ese vehículo ya está dentro' } } });
     const user = userEvent.setup();
     await abrirEmision(user);
     await user.click(screen.getByRole('button', { name: /leer con cámara/i }));
     await user.click(await screen.findByRole('button', { name: 'simular lectura' }));
-    await user.type(screen.getByLabelText('Patente del vehículo'), '3');
 
-    expect(screen.queryByText(/leída con cámara/i)).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ese vehículo ya está dentro');
+    expect(screen.getByLabelText('Patente del vehículo')).toHaveValue('BBCD12');
+    expect(imprimirDirecto).not.toHaveBeenCalled();
+  });
+
+  test('a mano: escribir la patente no emite; Confirmar emite e imprime de inmediato', async () => {
+    const user = userEvent.setup();
+    await abrirEmision(user);
+    await user.type(screen.getByLabelText('Patente del vehículo'), 'ab1234');
+    expect(api.post).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /confirmar emisión/i }));
+
+    expect(await screen.findByText(/ticket enviado a la impresora/i)).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith('/tickets', { estacionamiento_id: 'p1', patente: 'AB1234' });
+    expect(imprimirDirecto).toHaveBeenCalledTimes(1);
+  });
+
+  test('a mano: Enter en la patente cuenta como Confirmar', async () => {
+    const user = userEvent.setup();
+    await abrirEmision(user);
+    await user.type(screen.getByLabelText('Patente del vehículo'), 'ab1234{Enter}');
+
+    expect(await screen.findByText(/ticket enviado a la impresora/i)).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
+  test('sin impresora conectada emite igual y deja el botón para imprimir', async () => {
+    imprimirDirecto.mockResolvedValue(false);
+    const user = userEvent.setup();
+    await abrirEmision(user);
+    await user.type(screen.getByLabelText('Patente del vehículo'), 'ab1234{Enter}');
+
+    expect(await screen.findByText(/ticket emitido en parking centro/i)).toBeInTheDocument();
+    expect(screen.queryByText(/enviado a la impresora/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /imprimir ticket/i })).toBeInTheDocument();
   });
 
   test('cerrar el lector deja escribir la patente a mano', async () => {
@@ -339,6 +406,7 @@ describe('ClientePanel — leer la patente con la cámara', () => {
     expect(screen.queryByRole('button', { name: 'simular lectura' })).not.toBeInTheDocument();
     await user.type(screen.getByLabelText('Patente del vehículo'), 'ab1234');
     expect(screen.getByLabelText('Patente del vehículo')).toHaveValue('ab1234');
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   test('al volver de Webpay abre la pestaña Pagos con el aviso del resultado', async () => {
