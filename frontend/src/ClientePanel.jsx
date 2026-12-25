@@ -18,6 +18,7 @@ import TabsBase from './Tabs.jsx';
 import Capacidad from './Capacidad.jsx';
 import Estadisticas from './Estadisticas.jsx';
 import PagosTab from './PagosTab.jsx';
+import AvisoCobro from './AvisoCobro.jsx';
 import SoporteTab from './SoporteTab.jsx';
 import ArriendosTab from './ArriendosTab.jsx';
 import { fmtFechaCorta } from './utils/fecha.js';
@@ -771,9 +772,15 @@ export default function ClientePanel({ ticketInicial = null, onTicketConsumido, 
   const [parking, setParking] = useState([]);
   const reloadParking = () => api.get('/parking/mine').then(r => setParking(r.data));
   useEffect(() => { reloadParking(); }, []);
+  // Aviso de cobro (liquidación por vencer, vencida o estacionamientos suspendidos), visible en todas las pestañas.
+  const [avisoCobro, setAvisoCobro] = useState(null);
+  useEffect(() => {
+    Promise.resolve(api.get('/liquidaciones')).then(r => setAvisoCobro(r?.data?.aviso || null)).catch(() => setAvisoCobro(null));
+  }, []);
 
   return (
     <div>
+      {tab !== 'pagos' && <AvisoCobro aviso={avisoCobro} onIrAPagar={() => setTab('pagos')} />}
       <Tabs tab={tab} setTab={setTab} />
       {tab === 'estacionamientos' && <EstacionamientosTab parking={parking} reloadParking={reloadParking} ticketInicial={ticketInicial} onTicketConsumido={onTicketConsumido} />}
       {tab === 'dashboard' && <DashboardTab parking={parking} />}

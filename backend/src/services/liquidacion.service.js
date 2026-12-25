@@ -7,6 +7,7 @@ import { ErrorNegocio } from '../utils/errores.js';
 import { webpayTransaction } from './webpay.service.js';
 import { registrarAuditoria } from './audit.service.js';
 import crypto from 'crypto';
+import { hoyChile, sumarDias, diasEntre, enPreaviso, etapaCobranza, PLAZO_PAGO_DIAS, procesarCobranza, reactivarSiCorresponde } from './cobranza.service.js';
 
 // Comisión de Estacionados sobre los ingresos mensuales del dueño (IVA incluido): cláusula séptima del contrato.
 export const PORCENTAJE_COMISION = 20;
@@ -161,11 +162,12 @@ export async function generarLiquidaciones(periodo = periodoAnterior(), { ahora 
       const l = await calcularLiquidacion(d.id, periodo, { desde: d.firmado_en });
       const ins = await pool.query(
         `INSERT INTO liquidaciones(cliente_id,periodo,desde,hasta,cobrado_tickets,cantidad_tickets,cobrado_reservas,cantidad_reservas,
-                                   cobrado_arriendos,cantidad_arriendos,ingresos,porcentaje,comision,saldo,estado,detalle)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb)
+                                   cobrado_arriendos,cantidad_arriendos,ingresos,porcentaje,comision,saldo,estado,detalle,vence_en)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17)
          ON CONFLICT (cliente_id, periodo) DO NOTHING RETURNING id`,
         [d.id, fecha, l.desde, l.hasta, l.cobrado_tickets, l.cantidad_tickets, l.cobrado_reservas, l.cantidad_reservas,
-         l.cobrado_arriendos, l.cantidad_arriendos, l.ingresos, l.porcentaje, l.comision, l.saldo, l.estado, JSON.stringify(l.detalle)]
+         l.cobrado_arriendos, l.cantidad_arriendos, l.ingresos, l.porcentaje, l.comision, l.saldo, l.estado, JSON.stringify(l.detalle),
+         sumarDias(hoyChile(ahora), PLAZO_PAGO_DIAS)]
       );
       if (!ins.rowCount) continue;
       creadas++;
@@ -200,7 +202,10 @@ export async function generarPendientes({ ahora = new Date() } = {}) {
 }
 
 export function startLiquidacionSweeper(log = logger) {
-  const correr = () => generarPendientes().catch(err => log?.error({ err }, 'Error generando liquidaciones'));
+  const correr = () => generarPendientes()
+    .catch(err => log?.error({ err }, 'Error generando liquidaciones'))
+    .then(() => procesarCobranza())
+    .catch(err => log?.error({ err }, 'Error en la cobranza de liquidaciones'));
   correr();
   setInterval(correr, 60 * 60000).unref();
 }
@@ -219,18 +224,50 @@ async function firmaVigente(clienteId) {
 }
 
 // Lo que ve el dueño: sus liquidaciones de meses cerrados y el mes en curso estimado en vivo.
-export async function liquidacionesDelDueno(clienteId) {
+export async function liquidacionesDelDueno(clienteId, { ahora = new Date() } = {}) {
   const r = await pool.query(
     `SELECT id, to_char(periodo,'YYYY-MM') AS periodo, desde, hasta, cobrado_tickets, cantidad_tickets, cobrado_reservas,
-            cantidad_reservas, cobrado_arriendos, cantidad_arriendos, ingresos, porcentaje, comision, saldo, estado, detalle, pagada_en, created_at
+            cantidad_reservas, cobrado_arriendos, cantidad_arriendos, ingresos, porcentaje, comision, saldo, estado, detalle, pagada_en, created_at,
+            to_char(vence_en,'YYYY-MM-DD') AS vence_en
        FROM liquidaciones WHERE cliente_id=$1 ORDER BY periodo DESC`,
     [clienteId]
   );
-  const actual = await calcularLiquidacion(clienteId, periodoActual(), { desde: await firmaVigente(clienteId) });
-  return {
-    liquidaciones: r.rows.map(aNumeros),
-    enCurso: { periodo: actual.periodo, ingresos: actual.ingresos, comision_estimada: actual.comision, saldo_estimado: actual.saldo }
-  };
+  const actual = await calcularLiquidacion(clienteId, periodoActual(ahora), { desde: await firmaVigente(clienteId) });
+  const liquidaciones = r.rows.map(aNumeros);
+  const enCurso = { periodo: actual.periodo, ingresos: actual.ingresos, comision_estimada: actual.comision, saldo_estimado: actual.saldo };
+  return { liquidaciones, enCurso, aviso: await avisoCobro(clienteId, liquidaciones, enCurso, ahora) };
+}
+
+// El aviso más urgente para el panel del dueño (se calcula en vivo; los correos van aparte).
+async function avisoCobro(clienteId, liquidaciones, enCurso, ahora) {
+  const hoy = hoyChile(ahora);
+  const pendientes = liquidaciones.filter(l => l.estado === 'PENDIENTE' && l.vence_en).sort((a, b) => a.periodo.localeCompare(b.periodo));
+  const suspendido = await pool.query('SELECT 1 FROM estacionamientos WHERE cliente_id=$1 AND suspendido_por_deuda LIMIT 1', [clienteId]);
+  const l = pendientes[0];
+  if (suspendido.rowCount) {
+    return { tipo: 'SUSPENDIDO', liquidacion_id: l?.id || null, vence_en: l?.vence_en || null, saldo: l?.saldo ?? null,
+      texto: `Tus estacionamientos están suspendidos por no pago${l ? ` de la liquidación de ${nombreMes(l.periodo)}` : ''}. Al pagar se reactivan de inmediato.` };
+  }
+  if (l) {
+    const d = diasEntre(l.vence_en, hoy);
+    const mes = nombreMes(l.periodo);
+    const etapa = etapaCobranza(l.vence_en, hoy);
+    if (etapa === 'AVISO_SUSPENSION' || etapa === 'SUSPENDER') {
+      return { tipo: 'AVISO_SUSPENSION', liquidacion_id: l.id, vence_en: l.vence_en, saldo: l.saldo, dias: d,
+        texto: `Tu liquidación de ${mes} tiene ${d} días de atraso. Si no la pagas, tus estacionamientos se suspenderán.` };
+    }
+    if (etapa === 'VENCIMIENTO') {
+      return { tipo: 'VENCIMIENTO', liquidacion_id: l.id, vence_en: l.vence_en, saldo: l.saldo, dias: d,
+        texto: d === 0 ? `Tu liquidación de ${mes} vence hoy.` : `Tu liquidación de ${mes} venció hace ${d} día${d === 1 ? '' : 's'}.` };
+    }
+    return { tipo: etapa || 'PENDIENTE', liquidacion_id: l.id, vence_en: l.vence_en, saldo: l.saldo, dias: -d,
+      texto: `Tu liquidación de ${mes} vence en ${-d} día${d === -1 ? '' : 's'}.` };
+  }
+  if (enPreaviso(hoy) && enCurso.saldo_estimado > 0) {
+    return { tipo: 'PREAVISO', saldo: enCurso.saldo_estimado,
+      texto: `El día 1 recibirás tu liquidación de ${nombreMes(enCurso.periodo)}. Tendrás ${PLAZO_PAGO_DIAS} días para pagarla.` };
+  }
+  return null;
 }
 
 // Inicia el pago con Webpay de una liquidación pendiente. El monto sale de la base, nunca del navegador.
@@ -251,9 +288,11 @@ export async function iniciarPagoLiquidacion(clienteId, liquidacionId) {
 }
 
 // Administrador: liquidaciones de todos los dueños (opcionalmente de un mes), con nombre y correo.
-export async function liquidacionesAdmin(periodo = null) {
+export async function liquidacionesAdmin(periodo = null, { ahora = new Date() } = {}) {
   const r = await pool.query(
-    `SELECT l.id, to_char(l.periodo,'YYYY-MM') AS periodo, l.cobrado_tickets, l.cantidad_tickets, l.cobrado_reservas,
+    `SELECT l.id, l.cliente_id, to_char(l.vence_en,'YYYY-MM-DD') AS vence_en,
+            EXISTS (SELECT 1 FROM estacionamientos e WHERE e.cliente_id = l.cliente_id AND e.suspendido_por_deuda) AS suspendido,
+            to_char(l.periodo,'YYYY-MM') AS periodo, l.cobrado_tickets, l.cantidad_tickets, l.cobrado_reservas,
             l.cantidad_reservas, l.cobrado_arriendos, l.cantidad_arriendos, l.ingresos, l.porcentaje, l.comision, l.saldo, l.estado, l.pagada_en, l.created_at,
             u.nombre AS cliente_nombre, u.email AS cliente_email
        FROM liquidaciones l LEFT JOIN usuarios u ON u.id = l.cliente_id
@@ -261,7 +300,17 @@ export async function liquidacionesAdmin(periodo = null) {
       ORDER BY l.periodo DESC, u.nombre`,
     [periodo ? `${periodo}-01` : null]
   );
-  return r.rows.map(aNumeros);
+  const hoy = hoyChile(ahora);
+  return r.rows.map(f => {
+    const { suspendido, ...fila } = aNumeros(f);
+    let cobranza = 'AL_DIA';
+    if (fila.estado === 'PENDIENTE') {
+      if (suspendido) cobranza = 'SUSPENDIDA';
+      else if (fila.vence_en && diasEntre(fila.vence_en, hoy) >= 0) cobranza = 'VENCIDA';
+      else cobranza = 'POR_VENCER';
+    }
+    return { ...fila, cobranza };
+  });
 }
 
 // Desde qué estado se puede llegar a cada marca manual del administrador.
@@ -280,5 +329,9 @@ export async function marcarLiquidacion(id, estado, adminId) {
     throw errorConEstado(`No se puede marcar como ${estado === 'PAGADA' ? 'pagada' : 'transferida'} una liquidación en estado ${existe.rows[0].estado}`, 409);
   }
   await registrarAuditoria(adminId, 'liquidacion.marcar', 'liquidacion', id, { estado });
+  if (estado === 'PAGADA') {
+    const l = await pool.query('SELECT cliente_id FROM liquidaciones WHERE id=$1', [id]);
+    await reactivarSiCorresponde(l.rows[0]?.cliente_id);
+  }
   return { id, estado };
 }

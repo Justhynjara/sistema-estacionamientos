@@ -1,3 +1,4 @@
+import { reactivarSiCorresponde } from './cobranza.service.js';
 import { ErrorNegocio } from '../utils/errores.js';
 import crypto from 'crypto';
 import { pool } from '../config/database.js';
@@ -210,6 +211,7 @@ async function aplicarPagoLiquidacion(payment, tx = webpayTransaction()) {
 
   if (resultado === 'pagada') {
     await registrarAuditoria(clienteId, 'liquidacion.pagar', 'liquidacion', payment.liquidacion_id, { monto, buyOrder: payment.buy_order, via: 'webpay' });
+    await reactivarSiCorresponde(clienteId);
   }
   if (resultado !== 'duplicado') return { aprobado: true, monto };
   const reembolsado = await reembolsar(tx, payment);
