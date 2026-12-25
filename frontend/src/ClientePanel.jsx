@@ -3,6 +3,7 @@ import { api } from './services/api.js';
 import QRCodeCanvas from './QRCode.jsx';
 import Pagination, { usePagination } from './Pagination.jsx';
 import { BotonImprimir, ConexionImpresora, imprimirDirecto } from './Impresora.jsx';
+import { usePantalla } from './utils/pantallaHistorial.js';
 import QRScanner from './QRScanner.jsx';
 // El lector de patentes (y su OCR) se descarga solo cuando el cajero abre la cámara.
 const PatenteScanner = lazy(() => import('./PatenteScanner.jsx'));
@@ -89,6 +90,9 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
   const [loading, setLoading] = useState('');
   const [mensaje, setMensaje] = useState(null);
   const [cobro, setCobro] = useState(null);
+  // El cobro abierto es un paso del historial: «atrás» lo cancela sin cobrar.
+  const [cobroAbierto, abrirCobroPaso, cerrarCobroPaso] = usePantalla('cobro');
+  useEffect(() => { if (!cobroAbierto) setCobro(null); }, [cobroAbierto]);
   const [activos, setActivos] = useState([]);
   const [ahora, setAhora] = useState(Date.now());
   const hayReservas = activos.some(t => t.estado === 'RESERVADO');
@@ -171,6 +175,7 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
     try {
       // Con un recinto abierto, el servidor rechaza un QR de otro recinto del mismo dueño.
       const q = await api.post('/tickets/quote', { codigo_qr: c, estacionamiento_id: estacionamientoId || undefined });
+      abrirCobroPaso(true);
       setCobro({
         codigo: c,
         monto: Number(q.data.monto),
@@ -234,7 +239,7 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
           pie: 'Comprobante de pago — Gracias por su preferencia'
         })
       });
-      setCobro(null); setCodigo('');
+      setCobro(null); setCodigo(''); cerrarCobroPaso();
       reloadParking(); cargarActivos();
       // El comprobante sale solo en la térmica ya elegida; el botón queda para reimprimir.
       const impreso = await imprimirDirecto(comprobante);
@@ -243,7 +248,7 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
       // Si otra pestaña (u otro cajero) lo cobró primero, se quita la tarjeta y se refresca la lista.
       const msg = err.response?.data?.error;
       setMensaje({ tipo: 'off', texto: msg === 'Ticket activo no encontrado' ? 'Este ticket ya fue cobrado o ya no está activo.' : msg || 'No se pudo cerrar el ticket' });
-      setCobro(null); cargarActivos(); reloadParking();
+      setCobro(null); cerrarCobroPaso(); cargarActivos(); reloadParking();
     }
     finally { setLoading(''); }
   }
@@ -370,7 +375,7 @@ function GestionTicketPanel({ reloadParking, ticketInicial, onTicketConsumido, e
           )}
 
           <div className="row-form" style={{ marginTop: 12 }}>
-            <button type="button" className="link-button" onClick={() => setCobro(null)}>Cancelar cobro</button>
+            <button type="button" className="link-button" onClick={cerrarCobroPaso}>Cancelar cobro</button>
           </div>
         </div>
       )}
@@ -423,7 +428,10 @@ function datosTicket(t) {
 function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketConsumido }) {
   const [ticketEmitido, setTicketEmitido] = useState(null);
   const [emitiendo, setEmitiendo] = useState(null); // { p, patente, loading }
-  const [seleccionadoId, setSeleccionadoId] = useState(null);
+  const [seleccionadoId, abrirParking, cerrarParking] = usePantalla('parking');
+  // Emitir también es un paso: «atrás» cierra el formulario y deja el estacionamiento abierto.
+  const [emitirAbierto, abrirEmitirPaso, cerrarEmitirPaso] = usePantalla('emitir');
+  useEffect(() => { if (!emitirAbierto) setEmitiendo(e => (e && !e.loading ? null : e)); }, [emitirAbierto]);
   const [versionActivos, setVersionActivos] = useState(0);
   const [editandoHorario, setEditandoHorario] = useState(null); // id del estacionamiento
   // Se fija solo en el montaje: el propio GestionTicketPanel limpia ticketInicial (para sacar el
@@ -432,6 +440,7 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
   const [modoDirecto] = useState(() => !!ticketInicial);
 
   function iniciarEmision(p) {
+    abrirEmitirPaso(true);
     setEmitiendo({ p, patente: '', loading: false, escaneando: false });
   }
 
@@ -445,6 +454,7 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
       const emitido = { codigo: r.data.codigo_qr, nombre: p.nombre, direccion: p.direccion, patente: r.data.patente, fechaEntrada: r.data.fecha_entrada, tarifa: formatTarifa(p), arriendo: r.data.arriendo || null };
       setTicketEmitido(emitido);
       setEmitiendo(null);
+      cerrarEmitirPaso();
       reloadParking();
       setVersionActivos(v => v + 1);
       // El ticket sale solo en la térmica ya elegida; si no hay, queda el botón «Imprimir ticket».
@@ -484,7 +494,7 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
                 />
               ) : (
                 <div className="row-form">
-                  <button type="button" onClick={() => setSeleccionadoId(p.id)} aria-label={`Abrir ${p.nombre}`}>Abrir<Icon name="arrowRight" size={16} /></button>
+                  <button type="button" onClick={() => abrirParking(p.id)} aria-label={`Abrir ${p.nombre}`}>Abrir<Icon name="arrowRight" size={16} /></button>
                   <button type="button" className="secondary" onClick={() => setEditandoHorario(p.id)} aria-label={`Horario de ${p.nombre}`}><Icon name="clock" size={16} />Horario</button>
                 </div>
               )}
@@ -498,7 +508,7 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
 
   return (
     <div>
-      <button type="button" className="link-button" onClick={() => setSeleccionadoId(null)} style={{ marginTop: 8 }}><Icon name="arrowLeft" size={16} />Volver a mis estacionamientos</button>
+      <button type="button" className="link-button" onClick={cerrarParking} style={{ marginTop: 8 }}><Icon name="arrowLeft" size={16} />Volver a mis estacionamientos</button>
 
       <div className="card">
         <div className="card-head">
@@ -545,7 +555,7 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
             <button type="button" onClick={confirmarEmision} disabled={emitiendo.loading}>
               {emitiendo.loading ? <span className="spinner" /> : <Icon name="check" />}Confirmar emisión en {emitiendo.p.nombre}
             </button>
-            <button type="button" className="secondary" onClick={() => setEmitiendo(null)} disabled={emitiendo.loading}>Cancelar</button>
+            <button type="button" className="secondary" onClick={cerrarEmitirPaso} disabled={emitiendo.loading}>Cancelar</button>
           </div>
         </div>
       )}
@@ -784,7 +794,8 @@ function DashboardTab({ parking }) {
 }
 
 export default function ClientePanel({ ticketInicial = null, onTicketConsumido, tabInicial = 'estacionamientos', avisoPago }) {
-  const [tab, setTab] = useState(tabInicial);
+  // Cada pestaña es un paso del historial: «atrás» vuelve a la pestaña anterior.
+  const [tab, setTab] = usePantalla('tab', tabInicial);
   const [parking, setParking] = useState([]);
   const reloadParking = () => api.get('/parking/mine').then(r => setParking(r.data));
   useEffect(() => { reloadParking(); }, []);

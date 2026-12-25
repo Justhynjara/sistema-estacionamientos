@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('./services/api.js', () => ({
@@ -22,6 +22,9 @@ vi.mock('./Impresora.jsx', async importOriginal => ({ ...(await importOriginal()
 import ClientePanel from './ClientePanel.jsx';
 import { api } from './services/api.js';
 import { imprimirDirecto } from './Impresora.jsx';
+
+// Los pasos del panel viven en el historial del navegador: cada prueba parte de una página nueva.
+beforeEach(() => window.history.replaceState(null, '', '/'));
 
 const parking = [{ id: 'p1', nombre: 'Parking Centro', direccion: 'Centro', precio_minuto: 25, tarifa_minima: 500, cupo_maximo: 10, cupos_disponibles: 5 }];
 const activo = { id: 't1', codigo_qr: 'QR-1', patente: 'AB1234', fecha_entrada: new Date().toISOString(), estado: 'ACTIVO', estacionamiento_id: 'p1', estacionamiento_nombre: 'Parking Centro', precio_minuto: 25, tarifa_minima: 500 };
@@ -470,5 +473,80 @@ describe('ClientePanel — arriendos mensuales', () => {
   test('el panel tiene la pestaña Arriendos mensuales', async () => {
     render(<ClientePanel />);
     expect(screen.getByRole('tab', { name: /arriendos mensuales/i })).toBeInTheDocument();
+  });
+});
+
+describe('ClientePanel — botón atrás del teléfono', () => {
+  const dashboard = { totalTickets: 1, totalCobrado: 3000, horaPico: null, flujoPorHora: Array.from({ length: 24 }, (_, hora) => ({ hora, entradas: 0 })), tickets: [] };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.history.replaceState(null, '', '/');
+    api.get.mockImplementation(url => {
+      if (url === '/parking/mine') return Promise.resolve({ data: parking });
+      if (url === '/tickets/active') return Promise.resolve({ data: [activo] });
+      if (url === '/tickets/dashboard') return Promise.resolve({ data: dashboard });
+      return Promise.resolve({ data: [] });
+    });
+    api.post.mockImplementation(url => url === '/tickets/quote'
+      ? Promise.resolve({ data: { monto: 3000, descuentoReserva: 0, cotizacion: 'COT-1', patente: 'AB1234', estacionamiento_nombre: 'Parking Centro', estacionamiento_direccion: 'Centro', fecha_entrada: activo.fecha_entrada } })
+      : Promise.resolve({ data: {} }));
+  });
+
+  const atras = () => act(() => { window.history.back(); });
+
+  test('dentro de un estacionamiento, atrás vuelve a la lista', async () => {
+    const user = userEvent.setup();
+    render(<ClientePanel />);
+    await user.click(await screen.findByRole('button', { name: /abrir parking centro/i }));
+    await screen.findByText('AB1234');
+    await atras();
+    expect(await screen.findByRole('button', { name: /abrir parking centro/i })).toBeInTheDocument();
+    expect(screen.queryByText(/volver a mis estacionamientos/i)).not.toBeInTheDocument();
+  });
+
+  test('emitiendo un ticket, atrás cancela la emisión y queda en el estacionamiento', async () => {
+    const user = userEvent.setup();
+    render(<ClientePanel />);
+    await user.click(await screen.findByRole('button', { name: /abrir parking centro/i }));
+    await user.click(await screen.findByRole('button', { name: /emitir ticket en parking centro/i }));
+    expect(screen.getByLabelText('Patente del vehículo')).toBeInTheDocument();
+    await atras();
+    await waitFor(() => expect(screen.queryByLabelText('Patente del vehículo')).not.toBeInTheDocument());
+    expect(screen.getByText(/volver a mis estacionamientos/i)).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalledWith('/tickets', expect.anything());
+  });
+
+  test('cobrando, atrás cancela el cobro sin cobrar', async () => {
+    const user = userEvent.setup();
+    render(<ClientePanel />);
+    await abrirParkingYCobrarDeLaFila(user);
+    await screen.findByText('Total a pagar: $3.000');
+    await atras();
+    await waitFor(() => expect(screen.queryByText('Total a pagar: $3.000')).not.toBeInTheDocument());
+    expect(screen.getByText('AB1234')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalledWith('/tickets/close', expect.anything());
+  });
+
+  test('cambiar de pestaña y volver atrás regresa a la pestaña anterior', async () => {
+    const user = userEvent.setup();
+    render(<ClientePanel />);
+    await screen.findByRole('button', { name: /abrir parking centro/i });
+    await user.click(screen.getByRole('tab', { name: /dashboard/i }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /abrir parking centro/i })).not.toBeInTheDocument());
+    await atras();
+    expect(await screen.findByRole('button', { name: /abrir parking centro/i })).toBeInTheDocument();
+  });
+
+  test('los botones de la página siguen funcionando y no dejan pasos repetidos', async () => {
+    const user = userEvent.setup();
+    render(<ClientePanel />);
+    await user.click(await screen.findByRole('button', { name: /abrir parking centro/i }));
+    await user.click(await screen.findByRole('button', { name: /volver a mis estacionamientos/i }));
+    expect(await screen.findByRole('button', { name: /abrir parking centro/i })).toBeInTheDocument();
+    // «Volver» deshace el paso en vez de apilar otro: un «atrás» extra no reabre el estacionamiento.
+    await waitFor(() => expect(window.history.state?.dueno?.parking).toBeUndefined());
+    await atras();
+    await new Promise(r => setTimeout(r, 50));
+    expect(screen.getByRole('button', { name: /abrir parking centro/i })).toBeInTheDocument();
   });
 });
