@@ -2,6 +2,7 @@
 // docs/superpowers/specs/2026-12-01-demo-en-vivo-design.md). Nada de esto corre en producción.
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { base32Decode, codigoTotp } from '../../src/utils/totp.js';
 
 // Dominio reservado para ejemplos (RFC 2606): ningún correo de demo llega a una persona real.
 export const DOMINIO_DEMO = 'demo.example.com';
@@ -267,17 +268,45 @@ export function htmlCierre(filas, pruebas, { fecha, cerrados, errores }) {
 // Destino del turno de tráfico. Por defecto, la demo con sus dueños de ejemplo. Con TRAFICO_EMAIL y
 // TRAFICO_PASSWORD (secretos de GitHub, nunca en el código) corre en producción con esa única cuenta
 // de dueño, para mostrar historial en la presentación; solo toca los estacionamientos de esa cuenta.
+// TRAFICO_TOTP_SECRETO (opcional) es la clave de la app de autenticación, si la cuenta usa dos pasos.
 export const API_DEMO = 'https://estacionamientos-api-demo.onrender.com';
 export const API_PRODUCCION = 'https://estacionamientos-api.onrender.com';
 export function destinoTurno(env) {
-  const { TRAFICO_EMAIL: email, TRAFICO_PASSWORD: password } = env;
+  const { TRAFICO_EMAIL: email, TRAFICO_PASSWORD: password, TRAFICO_TOTP_SECRETO: totpSecreto } = env;
   if (email || password) {
     if (!email) throw new Error('Falta TRAFICO_EMAIL.');
     if (!password) throw new Error('Falta TRAFICO_PASSWORD.');
-    return { modo: 'presentacion', api: API_PRODUCCION, cuentas: [{ email, password }] };
+    return { modo: 'presentacion', api: API_PRODUCCION, cuentas: [{ email, password, ...(totpSecreto ? { totpSecreto } : {}) }] };
   }
   if (!env.DEMO_SEMILLA) throw new Error('Falta DEMO_SEMILLA.');
   return { modo: 'demo', api: API_DEMO };
+}
+
+// Inicia sesión y devuelve el token. Si la cuenta tiene la verificación en dos pasos, completa también el
+// segundo con el código TOTP. La API acepta cada código una sola vez: si lo rechaza (por ejemplo, porque
+// el dueño acaba de usar ese mismo), espera al siguiente y prueba una única vez más, para no acercarse
+// al bloqueo de la cuenta por intentos fallidos. Nunca devuelve un token vacío: sin sesión, es un error.
+const PASO_TOTP_MS = 30_000;
+export async function iniciarSesion(http, { email, password, totpSecreto }, { ahora = Date.now, esperar = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+  const r = await http('POST', '/auth/login', { body: { email, password } });
+  if (r?.token) return r.token;
+  if (!r?.mfaRequerido) throw new Error('El inicio de sesión no entregó un token.');
+  if (!totpSecreto) throw new Error('La cuenta usa verificación en dos pasos y falta TRAFICO_TOTP_SECRETO.');
+  let secreto;
+  try { secreto = base32Decode(totpSecreto); } catch { secreto = null; }
+  if (!secreto?.length) throw new Error('TRAFICO_TOTP_SECRETO no es una clave válida (letras A-Z y números 2-7).');
+  const verificar = async () => {
+    const codigo = codigoTotp(secreto, Math.floor(ahora() / PASO_TOTP_MS));
+    const v = await http('POST', '/auth/mfa/verificar', { body: { mfaToken: r.mfaToken, codigo } });
+    if (!v?.token) throw new Error('La verificación en dos pasos no entregó un token.');
+    return v.token;
+  };
+  try { return await verificar(); }
+  catch (e) {
+    if (e.status !== 401) throw e;
+    await esperar(PASO_TOTP_MS - (ahora() % PASO_TOTP_MS) + 1000);
+    return verificar();
+  }
 }
 
 // Qué puede hacer el cierre de la demo con los secretos disponibles. Sin DEMO_SEMILLA no puede entrar

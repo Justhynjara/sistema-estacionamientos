@@ -5,8 +5,9 @@
 // autos nuevos (en promedio uno cada 5 min por estacionamiento). No guarda estado entre ejecuciones:
 // el siguiente turno encuentra los autos que quedaron dentro y los cobra cuando corresponda.
 // Por defecto corre contra la API demo. Con TRAFICO_EMAIL y TRAFICO_PASSWORD corre en producción con
-// esa única cuenta de dueño (tráfico de presentación); ver destinoTurno en lib.mjs.
-import { destinoTurno, credencialesDuenos, generarPatente, debeSalir, metodoDePago, ARRIENDOS_DEMO, arriendoAPedido, debeEntrarMensual } from './lib.mjs';
+// esa única cuenta de dueño (tráfico de presentación); ver destinoTurno en lib.mjs. Si esa cuenta usa la
+// verificación en dos pasos, necesita además TRAFICO_TOTP_SECRETO (la clave de la app de autenticación).
+import { destinoTurno, iniciarSesion, credencialesDuenos, generarPatente, debeSalir, metodoDePago, ARRIENDOS_DEMO, arriendoAPedido, debeEntrarMensual } from './lib.mjs';
 
 let destino;
 try { destino = destinoTurno(process.env); } catch (e) { console.error(e.message); process.exit(1); }
@@ -25,7 +26,7 @@ async function http(metodo, ruta, { token, body } = {}) {
     body: body ? JSON.stringify(body) : undefined
   });
   const data = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(`${metodo} ${ruta} → ${r.status} ${data?.error || ''}`);
+  if (!r.ok) throw Object.assign(new Error(`${metodo} ${ruta} → ${r.status} ${data?.error || ''}`), { status: r.status });
   return data;
 }
 
@@ -72,7 +73,7 @@ async function paso(dueno) {
 const duenos = [];
 const cuentas = destino.modo === 'demo' ? credencialesDuenos(process.env.DEMO_SEMILLA) : destino.cuentas;
 for (const c of cuentas) {
-  try { duenos.push({ email: c.email, token: (await http('POST', '/auth/login', { body: { email: c.email, password: c.password } })).token }); }
+  try { duenos.push({ email: c.email, token: await iniciarSesion(http, c) }); }
   catch (e) { stats.errores++; console.warn(`login ${destino.modo === 'demo' ? c.email : 'cuenta de presentación'}: ${e.message}`); }
 }
 if (!duenos.length) { console.error('Ningún dueño pudo iniciar sesión.'); process.exit(1); }
