@@ -76,6 +76,16 @@ function ParkingTab({ parking, reloadParking, users }) {
     } catch (err) { alert(err.response?.data?.detalles?.[0]?.mensaje || err.response?.data?.error || 'Error al actualizar cupo'); }
   }
 
+  // Desactivar saca al estacionamiento del mapa y de la emisión sin borrar sus ventas; activar no pide confirmación.
+  async function cambiarEstado(p) {
+    const activar = p.estado === false;
+    if (!activar && !confirm(`¿Desactivar "${p.nombre}"? Dejará de aparecer en el mapa y no podrá emitir tickets nuevos. Sus ventas se conservan y puedes volver a activarlo.`)) return;
+    try {
+      await api.patch(`/admin/parking/${p.id}/estado`, { estado: activar });
+      reloadParking();
+    } catch (err) { alert(err.response?.data?.error || `No se pudo ${activar ? 'activar' : 'desactivar'} el estacionamiento`); }
+  }
+
   async function eliminar(p) {
     if (!confirm(`¿Eliminar el estacionamiento "${p.nombre}"? Esta acción no se puede deshacer.`)) return;
     try {
@@ -119,7 +129,7 @@ function ParkingTab({ parking, reloadParking, users }) {
       <div className="grid">
         {pageItems.map(p => (
           <div className="card" key={p.id}>
-            <h3>{p.nombre}</h3>
+            <h3>{p.nombre}{p.estado === false && <> <span className="badge off">Desactivado</span></>}</h3>
             <p className="muted small" style={{ margin: 0 }}>{p.direccion}</p>
             <Capacidad libres={p.cupos_disponibles} total={p.cupo_maximo} />
             <p className="small" style={{ margin: 0 }}><Tarifa {...p} /></p>
@@ -166,6 +176,9 @@ function ParkingTab({ parking, reloadParking, users }) {
             ) : (
               <div className="row-form">
                 <button type="button" className="link-button" onClick={() => setReasignando({ p, clienteId: '', loading: false })}>Cambiar dueño</button>
+                <button type="button" className="secondary small" onClick={() => cambiarEstado(p)} aria-label={`${p.estado === false ? 'Activar' : 'Desactivar'} ${p.nombre}`}>
+                  {p.estado === false ? 'Activar' : 'Desactivar'}
+                </button>
                 <button
                   type="button"
                   className="danger small"

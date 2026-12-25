@@ -38,3 +38,6 @@ export const updateCapacitySchema = z.object({
 export const updateOwnerSchema = z.object({
   cliente_id: uuid
 });
+
+// Desactivar (false) saca al estacionamiento del mapa y de la emisión de tickets sin borrar su historial.
+export const updateEstadoSchema = z.object({ estado: z.boolean({ message: 'estado debe ser verdadero o falso' }) }).strict();

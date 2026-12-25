@@ -442,7 +442,7 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
         <div className="grid">
           {parking.map(p => (
             <div className="card" key={p.id}>
-              <h3>{p.nombre}</h3>
+              <h3>{p.nombre}{p.estado === false && <> <span className="badge off">Desactivado por el administrador</span></>}</h3>
               <p className="muted small" style={{ margin: 0 }}>{p.direccion}</p>
               <Capacidad libres={p.cupos_disponibles} total={p.cupo_maximo} />
               <p className="small" style={{ margin: 0 }}><Tarifa {...p} /></p>
@@ -480,7 +480,7 @@ function EstacionamientosTab({ parking, reloadParking, ticketInicial, onTicketCo
             <p className="muted small" style={{ margin: '2px 0 0' }}>{seleccionado.direccion} · <Tarifa {...seleccionado} /></p>
           </div>
           {!emitiendo && (
-            <button type="button" onClick={() => iniciarEmision(seleccionado)} disabled={seleccionado.cupos_disponibles <= 0}><Icon name="ticket" />Emitir ticket en {seleccionado.nombre}</button>
+            <button type="button" onClick={() => iniciarEmision(seleccionado)} disabled={seleccionado.cupos_disponibles <= 0 || seleccionado.estado === false}><Icon name="ticket" />Emitir ticket en {seleccionado.nombre}</button>
           )}
         </div>
         <div style={{ marginTop: 14 }}><Capacidad libres={seleccionado.cupos_disponibles} total={seleccionado.cupo_maximo} /></div>

@@ -270,6 +270,59 @@ describe('admin: auditoría y control de acceso', () => {
     assert.equal(existe.rowCount, 1, 'el estacionamiento con historial no se borra');
   });
 
+  test('el admin desactiva y vuelve a activar un estacionamiento con historial, y queda auditado', async () => {
+    const email = `dueno_desact_${suffix}@demo.cl`;
+    extraEmails.push(email);
+    const hash = await bcrypt.hash('clave12345', 10);
+    const u = await pool.query(`INSERT INTO usuarios(nombre,email,password_hash,rol) VALUES('Dueño Desact',$1,$2,'CLIENTE') RETURNING id`, [email, hash]);
+    const p = await pool.query(
+      `INSERT INTO estacionamientos(cliente_id,nombre,direccion,latitud,longitud,precio_minuto,tarifa_minima,cupo_maximo,cupos_disponibles)
+       VALUES($1,'Parking Desactivar Test','Calle Des',-33.45,-70.66,10,300,5,4) RETURNING id`, [u.rows[0].id]);
+    const id = p.rows[0].id;
+    extraParkings.push(id);
+    const qr = `qr_desact_${suffix}`;
+    await pool.query(`INSERT INTO tickets(estacionamiento_id,codigo_qr,patente) VALUES($1,$2,'BBCD12')`, [id, qr]);
+    const login = await request(app).post('/api/auth/login').send({ email, password: 'clave12345' });
+    const tokenDueno = login.body.token;
+
+    const desactivar = await request(app).patch(`/api/admin/parking/${id}/estado`).set('Authorization', `Bearer ${tokenAdmin}`).send({ estado: false });
+    assert.equal(desactivar.status, 200);
+    assert.equal(desactivar.body.estado, false);
+
+    const publico = await request(app).get('/api/parking');
+    assert.ok(!publico.body.some(e => e.id === id), 'un estacionamiento desactivado no aparece en el listado público');
+    const admin = await request(app).get('/api/admin/parking').set('Authorization', `Bearer ${tokenAdmin}`);
+    assert.equal(admin.body.find(e => e.id === id)?.estado, false, 'el admin lo sigue viendo, marcado como desactivado');
+
+    const emitir = await request(app).post('/api/tickets').set('Authorization', `Bearer ${tokenDueno}`).send({ estacionamiento_id: id, patente: 'CCDF34' });
+    assert.ok(emitir.status >= 400, 'no se emiten tickets nuevos en un estacionamiento desactivado');
+
+    const cobrar = await request(app).post('/api/tickets/close').set('Authorization', `Bearer ${tokenDueno}`).send({ codigo_qr: qr, metodo_pago: 'EFECTIVO' });
+    assert.equal(cobrar.status, 200, 'el auto que ya estaba adentro se puede cobrar igual');
+
+    const activar = await request(app).patch(`/api/admin/parking/${id}/estado`).set('Authorization', `Bearer ${tokenAdmin}`).send({ estado: true });
+    assert.equal(activar.status, 200);
+    assert.equal(activar.body.estado, true);
+    const publico2 = await request(app).get('/api/parking');
+    assert.ok(publico2.body.some(e => e.id === id), 'al activarlo vuelve al listado público');
+
+    const log = await request(app).get('/api/admin/audit-log').set('Authorization', `Bearer ${tokenAdmin}`).query({ entidad: 'estacionamiento' });
+    assert.ok(log.body.some(e => e.entidad_id === id && e.accion === 'estacionamiento.desactivar'));
+    assert.ok(log.body.some(e => e.entidad_id === id && e.accion === 'estacionamiento.activar'));
+  });
+
+  test('desactivar: cuerpo inválido da 400, inexistente 404 y un no-admin 403', async () => {
+    const p = await pool.query(
+      `INSERT INTO estacionamientos(cliente_id,nombre,direccion,latitud,longitud,precio_minuto,tarifa_minima,cupo_maximo,cupos_disponibles)
+       VALUES($1,'Parking Desactivar Val','Calle Val',-33.45,-70.66,10,300,5,5) RETURNING id`, [adminId]);
+    extraParkings.push(p.rows[0].id);
+    const url = `/api/admin/parking/${p.rows[0].id}/estado`;
+    assert.equal((await request(app).patch(url).set('Authorization', `Bearer ${tokenAdmin}`).send({ estado: 'no' })).status, 400);
+    assert.equal((await request(app).patch(url).set('Authorization', `Bearer ${tokenAdmin}`).send({})).status, 400);
+    assert.equal((await request(app).patch('/api/admin/parking/11111111-1111-4111-8111-111111111111/estado').set('Authorization', `Bearer ${tokenAdmin}`).send({ estado: false })).status, 404);
+    assert.equal((await request(app).patch(url).set('Authorization', `Bearer ${tokenNoAdmin}`).send({ estado: false })).status, 403);
+  });
+
   test('eliminar un estacionamiento inexistente da 404 y un no-admin no puede eliminar', async () => {
     const id = '11111111-1111-4111-8111-111111111111';
     const inexistente = await request(app).delete(`/api/admin/parking/${id}`).set('Authorization', `Bearer ${tokenAdmin}`);
