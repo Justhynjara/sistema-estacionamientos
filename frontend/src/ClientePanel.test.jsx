@@ -84,7 +84,22 @@ describe('ClientePanel — cobro sin Webpay', () => {
 
     expect(await screen.findByText(/cobro registrado \(débito\): \$3\.000/i)).toBeInTheDocument();
     // Se manda la cotización firmada: así el servidor cobra lo que el dueño le dijo al cliente.
-    expect(api.post).toHaveBeenCalledWith('/tickets/close', { codigo_qr: 'QR-1', metodo_pago: 'DEBITO', cotizacion: 'COT-1' });
+    expect(api.post).toHaveBeenCalledWith('/tickets/close', { codigo_qr: 'QR-1', metodo_pago: 'DEBITO', cotizacion: 'COT-1', estacionamiento_id: 'p1' });
+    // La cotización también dice desde qué estacionamiento se cobra.
+    expect(api.post).toHaveBeenCalledWith('/tickets/quote', { codigo_qr: 'QR-1', estacionamiento_id: 'p1' });
+  });
+
+  test('un QR de otro estacionamiento avisa que no corresponde y no deja cobrar', async () => {
+    api.post.mockImplementation(url => url === '/tickets/quote'
+      ? Promise.reject({ response: { data: { error: 'Este ticket no corresponde a este estacionamiento: es de «Parking Norte».' } } })
+      : Promise.resolve({ data: {} }));
+    const user = userEvent.setup();
+    render(<ClientePanel />);
+    await abrirParkingYCobrarDeLaFila(user);
+
+    expect(await screen.findByText(/no corresponde a este estacionamiento: es de «parking norte»/i)).toBeInTheDocument();
+    expect(screen.queryByText(/total a pagar/i)).not.toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalledWith('/tickets/close', expect.anything());
   });
 
   test('cobro en efectivo: exige un monto recibido suficiente antes de habilitar confirmar', async () => {
@@ -380,7 +395,7 @@ describe('ClientePanel — arriendos mensuales', () => {
     expect(await screen.findByText(/arriendo mensual — no se cobra/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^efectivo$/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /registrar salida/i }));
-    expect(api.post).toHaveBeenCalledWith('/tickets/close', { codigo_qr: 'QR-1', metodo_pago: 'MENSUAL', cotizacion: undefined });
+    expect(api.post).toHaveBeenCalledWith('/tickets/close', { codigo_qr: 'QR-1', metodo_pago: 'MENSUAL', cotizacion: undefined, estacionamiento_id: 'p1' });
     expect(await screen.findByText(/salida registrada \(arriendo mensual\)/i)).toBeInTheDocument();
   });
 

@@ -95,7 +95,13 @@ export async function createTicket(estacionamientoId, patente, clienteId){
   finally { client.release(); }
 }
 
-export async function closeTicket(qr, clienteId, metodoPago, cotizacion=null){
+// Con el panel de un recinto abierto, un QR de otro recinto del mismo dueño no se cobra ni se valida ahí.
+function exigirRecinto(row, estacionamientoId){
+  if(estacionamientoId && row.estacionamiento_id !== estacionamientoId)
+    throw new ErrorNegocio(`Este ticket no corresponde a este estacionamiento: es de «${row.estacionamiento_nombre}».`);
+}
+
+export async function closeTicket(qr, clienteId, metodoPago, cotizacion=null, estacionamientoId=null){
   const client=await pool.connect();
   try {
     await client.query('BEGIN');
@@ -107,6 +113,7 @@ export async function closeTicket(qr, clienteId, metodoPago, cotizacion=null){
     if(!t.rowCount) throw new ErrorNegocio('Ticket activo no encontrado');
     const row=t.rows[0];
     if(row.cliente_id !== clienteId) throw new ErrorNegocio('Este ticket no pertenece a uno de tus estacionamientos');
+    exigirRecinto(row, estacionamientoId);
     if(row.arriendo_id) return await cerrarMensual(client,row);
     if(metodoPago==='MENSUAL') throw new ErrorNegocio('Este vehículo no tiene arriendo mensual: elige efectivo, débito o crédito');
     const actual=await calcularMonto(row.id,row.fecha_entrada,row.precio_minuto,row.tarifa_minima,undefined,row.tarifas_horario,client);
@@ -145,7 +152,7 @@ async function cerrarMensual(client,row){
   return {...row,monto:0,descuentoReserva:0,estado:'CERRADO',metodo_pago:'MENSUAL'};
 }
 
-export async function quoteTicket(qr, clienteId){
+export async function quoteTicket(qr, clienteId, estacionamientoId=null){
   const t=await pool.query(
     `SELECT t.*, e.precio_minuto, e.tarifa_minima, e.tarifas_horario, e.cliente_id, e.nombre AS estacionamiento_nombre, e.direccion AS estacionamiento_direccion
      FROM tickets t JOIN estacionamientos e ON e.id=t.estacionamiento_id
@@ -154,6 +161,7 @@ export async function quoteTicket(qr, clienteId){
   if(!t.rowCount) throw new ErrorNegocio('Ticket activo no encontrado');
   const row=t.rows[0];
   if(row.cliente_id !== clienteId) throw new ErrorNegocio('Este ticket no pertenece a uno de tus estacionamientos');
+  exigirRecinto(row, estacionamientoId);
   if(row.arriendo_id){
     const minutos=Math.max(0,Math.ceil((Date.now()-new Date(row.fecha_entrada).getTime())/60000));
     return {...row, monto:0, minutos, descuentoReserva:0, mensual:true};
@@ -264,18 +272,19 @@ export async function getTicketPublico(qr){
   return res;
 }
 
-export async function checkinTicket(qr, clienteId){
+export async function checkinTicket(qr, clienteId, estacionamientoId=null){
   const client=await pool.connect();
   try {
     await client.query('BEGIN');
     const t=await client.query(
-      `SELECT t.*, e.cliente_id
+      `SELECT t.*, e.cliente_id, e.nombre AS estacionamiento_nombre
        FROM tickets t JOIN estacionamientos e ON e.id=t.estacionamiento_id
        WHERE t.codigo_qr=$1 AND t.estado='RESERVADO' FOR UPDATE`, [qr]
     );
     if(!t.rowCount) throw new ErrorNegocio('Reserva no encontrada o ya utilizada');
     const row=t.rows[0];
     if(row.cliente_id !== clienteId) throw new ErrorNegocio('Esta reserva no pertenece a uno de tus estacionamientos');
+    exigirRecinto(row, estacionamientoId);
     if(new Date(row.reserva_expira) < new Date()){
       await client.query(`UPDATE tickets SET estado='CANCELADO' WHERE id=$1`,[row.id]);
       const upd=await client.query(
